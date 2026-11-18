@@ -1,0 +1,2 @@
+fn(State<RoomService>, axum::Json<CreateRoomRequest>) -> impl futures::Future<Output = {type error}> {create_room}
+fn(State<RoomService>, axum::Json<CreateRoomRequest>) -> impl futures::Future<Output = {type error}> {create_room}: Handler<_, _>

@@ -1,0 +1,115 @@
+use crate::domain::card::Card;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BetDecision {
+    Fight,
+    Pass,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Player {
+    pub id: Uuid,
+    pub seat: u8,
+    pub name: String,
+    pub connected: bool,
+    pub coins: u8,
+    pub hand: Option<Card>,
+    pub pending_draw: Option<Card>,
+    pub discarded: Vec<Card>,
+    pub has_acted: bool,
+    pub bet: Option<BetDecision>,
+    pub rounds_won: u8,
+    pub is_ready: bool,
+}
+
+impl Player {
+    pub fn new(id: Uuid, seat: u8, name: String) -> Self {
+        Self {
+            id,
+            seat,
+            name,
+            connected: true,
+            coins: 4,
+            hand: None,
+            pending_draw: None,
+            discarded: Vec::new(),
+            has_acted: false,
+            bet: None,
+            rounds_won: 0,
+            is_ready: false,
+        }
+    }
+
+    pub fn can_bet(&self, round: u8) -> bool {
+        let cost = if round == 7 { 2 } else { 1 };
+        self.coins >= cost || (round == 7 && self.coins == 1)
+    }
+
+    pub fn bet_cost(&self, round: u8) -> u8 {
+        if round == 7 { 2 } else { 1 }
+    }
+
+    pub fn reset_for_round(&mut self) {
+        self.has_acted = false;
+        self.bet = None;
+        self.pending_draw = None;
+    }
+
+    pub fn reset_for_game(&mut self) {
+        self.coins = 4;
+        self.hand = None;
+        self.pending_draw = None;
+        self.discarded.clear();
+        self.has_acted = false;
+        self.bet = None;
+        self.rounds_won = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_player_creation() {
+        let id = Uuid::new_v4();
+        let player = Player::new(id, 1, "Test".to_string());
+        assert_eq!(player.id, id);
+        assert_eq!(player.seat, 1);
+        assert_eq!(player.name, "Test");
+        assert_eq!(player.coins, 4);
+        assert!(player.hand.is_none());
+    }
+
+    #[test]
+    fn test_can_bet() {
+        let mut player = Player::new(Uuid::new_v4(), 1, "Test".to_string());
+
+        // Round 1-6: need at least 1 coin
+        player.coins = 0;
+        assert!(!player.can_bet(1));
+        player.coins = 1;
+        assert!(player.can_bet(1));
+        player.coins = 4;
+        assert!(player.can_bet(1));
+
+        // Round 7: need at least 2 coins, or 1 coin if that's all they have
+        player.coins = 0;
+        assert!(!player.can_bet(7));
+        player.coins = 1;
+        assert!(player.can_bet(7));
+        player.coins = 2;
+        assert!(player.can_bet(7));
+    }
+
+    #[test]
+    fn test_bet_cost() {
+        let player = Player::new(Uuid::new_v4(), 1, "Test".to_string());
+        assert_eq!(player.bet_cost(1), 1);
+        assert_eq!(player.bet_cost(6), 1);
+        assert_eq!(player.bet_cost(7), 2);
+    }
+}

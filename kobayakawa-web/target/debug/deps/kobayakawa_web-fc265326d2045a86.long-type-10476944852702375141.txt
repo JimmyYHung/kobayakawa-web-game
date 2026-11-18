@@ -1,0 +1,2 @@
+fn(State<GameService>, axum::extract::Path<Uuid>, Extension<Uuid>, axum::Json<ActionRequest>) -> impl futures::Future<Output = {type error}> {process_action}
+fn(State<GameService>, axum::extract::Path<Uuid>, Extension<Uuid>, axum::Json<ActionRequest>) -> impl futures::Future<Output = {type error}> {process_action}: Handler<_, _>

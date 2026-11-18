@@ -1,0 +1,2 @@
+fn(State<RoomService>, axum::extract::Path<Uuid>) -> impl futures::Future<Output = {type error}> {get_room}
+fn(State<RoomService>, axum::extract::Path<Uuid>) -> impl futures::Future<Output = {type error}> {get_room}: Handler<_, _>

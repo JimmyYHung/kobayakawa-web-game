@@ -1,0 +1,2 @@
+fn(State<RoomService>, axum::extract::Path<Uuid>, axum::Json<JoinRoomRequest>) -> impl futures::Future<Output = Result<axum::Json<JoinRoomResponse>, ApiError>> {join_room}
+fn(State<RoomService>, axum::extract::Path<Uuid>, axum::Json<JoinRoomRequest>) -> impl futures::Future<Output = Result<axum::Json<JoinRoomResponse>, ApiError>> {join_room}: Handler<_, _>
