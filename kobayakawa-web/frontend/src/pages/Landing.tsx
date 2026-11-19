@@ -197,7 +197,7 @@ export default function Landing() {
         <h3>勝利條件</h3>
         <ul>
           <li>7 回合結束後，金幣最多者獲勝</li>
-          <li>平手依序比較：最後回合獲勝者 > 累積獲勝回合數 > 房主優先</li>
+          <li>平手依序比較：最後回合獲勝者 &gt; 累積獲勝回合數 &gt; 房主優先</li>
         </ul>
       </div>
     </div>
