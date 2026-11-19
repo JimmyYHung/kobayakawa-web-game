@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_variables, unused_mut)]
 //! Kobayakawa Web - A web implementation of the Kobayakawa board game
 
 pub mod config;

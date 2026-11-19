@@ -1,4 +1,4 @@
-use crate::domain::room::{Room, RoomStatus};
+use crate::domain::room::Room;
 use crate::services::persistence::PersistenceService;
 use thiserror::Error;
 use uuid::Uuid;

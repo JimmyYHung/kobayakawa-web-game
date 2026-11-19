@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_variables, unused_mut)]
 use crate::config::AppConfig;
 use crate::repositories::{game_repository::GameRepository, room_repository::RoomRepository};
 use crate::routes::{games, health, rooms, ws as ws_routes};
@@ -11,7 +12,7 @@ use axum::{
 use tokio::signal;
 use tower::ServiceBuilder;
 use tower_http::{
-    cors::{Any, CorsLayer},
+    cors::CorsLayer,
     trace::TraceLayer,
     compression::CompressionLayer,
 };
@@ -56,10 +57,20 @@ async fn main() -> anyhow::Result<()> {
     let ws_hub = WsHub::new();
 
     // Build CORS layer
+    let origins: Vec<axum::http::HeaderValue> = config
+        .cors
+        .allowed_origins
+        .iter()
+        .filter_map(|o| o.parse().ok())
+        .collect();
     let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any)
+        .allow_origin(origins)
+        .allow_methods([axum::http::Method::GET, axum::http::Method::POST, axum::http::Method::PUT, axum::http::Method::DELETE, axum::http::Method::OPTIONS])
+        .allow_headers([
+            axum::http::header::CONTENT_TYPE,
+            axum::http::header::AUTHORIZATION,
+            "x-requested-with".parse().unwrap(),
+        ])
         .allow_credentials(config.cors.allow_credentials);
 
     // Build router

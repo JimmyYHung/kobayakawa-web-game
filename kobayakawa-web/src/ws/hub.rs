@@ -1,4 +1,4 @@
-use crate::ws::message::{ClientMessage, ConnectionInfo, ServerMessage};
+use crate::ws::message::{ClientMessage, ServerMessage};
 use axum::extract::ws::{Message, WebSocket};
 use futures::{SinkExt, StreamExt};
 use std::collections::HashMap;

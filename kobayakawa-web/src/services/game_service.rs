@@ -1,5 +1,5 @@
 use crate::domain::action::Action;
-use crate::domain::event::{event_types, GameEvent};
+use crate::domain::event::GameEvent;
 use crate::domain::game::Game;
 use crate::domain::phase::Phase;
 use crate::domain::player::{BetDecision, Player};
@@ -7,8 +7,8 @@ use crate::domain::rules::Rules;
 use crate::repositories::game_repository::GameRepository;
 use crate::repositories::room_repository::RoomRepository;
 use crate::services::persistence::PersistenceService;
-use chrono::{DateTime, Utc};
 use thiserror::Error;
+use chrono::Utc;
 use uuid::Uuid;
 
 #[derive(Debug, Error)]
@@ -230,7 +230,6 @@ impl GameService {
     }
 
     fn build_visible_state(&self, game: &Game, player_id: Uuid) -> serde_json::Value {
-        let player = game.get_player(player_id).unwrap();
         
         let players: Vec<serde_json::Value> = game.players.iter().map(|p| {
             let mut obj = serde_json::json!({

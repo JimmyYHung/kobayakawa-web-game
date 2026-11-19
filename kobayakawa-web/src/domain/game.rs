@@ -28,7 +28,7 @@ pub struct Game {
 impl Game {
     pub fn new(room_id: Uuid, players: Vec<Player>) -> Self {
         let now = Utc::now();
-        let mut deck = Card::all_cards();
+        let deck = Card::all_cards();
         // Shuffle will be done by rules module
         Self {
             id: Uuid::new_v4(),

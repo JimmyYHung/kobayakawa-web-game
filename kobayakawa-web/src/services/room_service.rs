@@ -3,9 +3,9 @@ use crate::repositories::room_repository::RoomRepository;
 use crate::services::persistence::PersistenceService;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use argon2::password_hash::{rand_core::OsRng, SaltString};
-use chrono::{DateTime, Utc};
 use rand::Rng;
 use thiserror::Error;
+use chrono::Utc;
 use uuid::Uuid;
 
 #[derive(Debug, Error)]
@@ -58,7 +58,7 @@ impl RoomService {
 
         let code = self.generate_unique_code().await?;
         let host_id = Uuid::new_v4();
-        let mut room = Room::new(code.clone(), host_id, max_players);
+        let room = Room::new(code.clone(), host_id, max_players);
         
         // Save room
         self.repository.create(&room).await?;
@@ -136,7 +136,7 @@ impl RoomService {
     }
 
     pub async fn set_ready(&self, room_id: Uuid, player_id: Uuid, ready: bool) -> Result<(), RoomServiceError> {
-        let room = self.repository.get(room_id).await?
+        self.repository.get(room_id).await?
             .ok_or(RoomServiceError::NotFound)?;
 
         self.persistence.set_player_ready(player_id, ready).await?;

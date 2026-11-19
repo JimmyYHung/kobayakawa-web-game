@@ -17,7 +17,7 @@ pub async fn ws_handler(
         .and_then(|s| Uuid::parse_str(s).ok())
         .unwrap_or(Uuid::nil());
 
-    let token = params.get("token").cloned();
+    let _token = params.get("token").cloned();
 
     ws.on_upgrade(move |socket| async move {
         hub.connect(room_id, player_id, socket).await;

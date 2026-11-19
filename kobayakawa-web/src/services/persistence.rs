@@ -1,9 +1,8 @@
 use crate::domain::event::GameEvent;
 use crate::domain::game::Game;
-use crate::domain::player::Player;
 use crate::domain::room::{Room, RoomSettings, RoomStatus};
 use chrono::{DateTime, Utc};
-use sqlx::{Pool, Sqlite, SqlitePool, Row};
+use sqlx::{SqlitePool, Row};
 use std::sync::Arc;
 use thiserror::Error;
 use uuid::Uuid;
