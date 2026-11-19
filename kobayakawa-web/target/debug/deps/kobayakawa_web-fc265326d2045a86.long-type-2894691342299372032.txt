@@ -1,2 +1,0 @@
-fn(State<GameService>, axum::extract::Path<Uuid>) -> impl futures::Future<Output = {type error}> {resolve_round}
-fn(State<GameService>, axum::extract::Path<Uuid>) -> impl futures::Future<Output = {type error}> {resolve_round}: Handler<_, _>

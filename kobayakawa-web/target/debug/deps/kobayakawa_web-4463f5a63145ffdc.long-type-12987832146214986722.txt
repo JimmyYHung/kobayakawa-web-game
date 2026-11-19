@@ -1,2 +1,0 @@
-fn(State<GameService>, axum::extract::Path<Uuid>, Extension<Uuid>, axum::Json<BetRequest>) -> impl futures::Future<Output = {type error}> {process_bet}
-fn(State<GameService>, axum::extract::Path<Uuid>, Extension<Uuid>, axum::Json<BetRequest>) -> impl futures::Future<Output = {type error}> {process_bet}: Handler<_, _>

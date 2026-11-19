@@ -1,2 +1,0 @@
-fn(State<RoomService>, axum::extract::Path<Uuid>, Extension<Uuid>, axum::Json<UpdateSettingsRequest>) -> impl futures::Future<Output = {type error}> {update_settings}
-fn(State<RoomService>, axum::extract::Path<Uuid>, Extension<Uuid>, axum::Json<UpdateSettingsRequest>) -> impl futures::Future<Output = {type error}> {update_settings}: Handler<_, _>

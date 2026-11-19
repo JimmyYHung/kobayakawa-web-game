@@ -1,2 +1,0 @@
-fn(State<RoomService>, axum::extract::Path<Uuid>, Extension<Uuid>, axum::Json<SetReadyRequest>) -> impl futures::Future<Output = {type error}> {set_ready}
-fn(State<RoomService>, axum::extract::Path<Uuid>, Extension<Uuid>, axum::Json<SetReadyRequest>) -> impl futures::Future<Output = {type error}> {set_ready}: Handler<_, _>

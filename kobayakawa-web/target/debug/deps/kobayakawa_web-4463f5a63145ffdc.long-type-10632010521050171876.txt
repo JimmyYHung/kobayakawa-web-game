@@ -1,2 +1,0 @@
-fn(State<RoomService>, axum::Json<CreateRoomRequest>) -> impl futures::Future<Output = Result<axum::Json<CreateRoomResponse>, ApiError>> {create_room}
-fn(State<RoomService>, axum::Json<CreateRoomRequest>) -> impl futures::Future<Output = Result<axum::Json<CreateRoomResponse>, ApiError>> {create_room}: Handler<_, _>

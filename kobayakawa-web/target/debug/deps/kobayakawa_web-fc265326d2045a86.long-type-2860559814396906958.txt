@@ -1,2 +1,0 @@
-fn(State<GameService>, axum::extract::Path<Uuid>, Extension<Uuid>) -> impl futures::Future<Output = {type error}> {handle_bet_timeout}
-fn(State<GameService>, axum::extract::Path<Uuid>, Extension<Uuid>) -> impl futures::Future<Output = {type error}> {handle_bet_timeout}: Handler<_, _>

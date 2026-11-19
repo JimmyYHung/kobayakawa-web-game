@@ -1,2 +1,0 @@
-fn(State<RoomService>, axum::extract::Path<Uuid>, Extension<Uuid>) -> impl futures::Future<Output = Result<axum::Json<JsonValue>, ApiError>> {start_game}
-fn(State<RoomService>, axum::extract::Path<Uuid>, Extension<Uuid>) -> impl futures::Future<Output = Result<axum::Json<JsonValue>, ApiError>> {start_game}: Handler<_, _>
