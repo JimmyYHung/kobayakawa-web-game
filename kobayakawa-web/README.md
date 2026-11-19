@@ -73,7 +73,7 @@ cd kobayakawa-web
 # 複製環境變數
 cp .env.example .env
 
-# 執行資料庫遷移
+# 執行資料庫遷移 (sqlx CLI 讀取 DATABASE_URL，與 APP_DATABASE__URL 對應)
 sqlx database create
 sqlx migrate run
 
@@ -485,10 +485,8 @@ kobayakawa-web/
 # 建立新遷移
 sqlx migrate add -r description
 
-# 執行遷移
-sqlx migrate run
-
-# 回滾 (需手動處理)
+# 執行遷移 (sqlx CLI 讀取 DATABASE_URL)
+DATABASE_URL="sqlite:kobayakawa.db" sqlx migrate run
 ```
 
 ## 部署檢查清單
