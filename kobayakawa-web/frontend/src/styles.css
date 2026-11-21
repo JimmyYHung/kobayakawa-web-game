@@ -235,7 +235,7 @@ body {
   min-height: 60px;
 }
 
-.card {
+.playing-card {
   width: 56px;
   height: 80px;
   background: white;
@@ -251,18 +251,18 @@ body {
   transition: var(--transition);
 }
 
-.card.hidden {
+.playing-card.hidden {
   background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
   color: transparent;
 }
 
-.card.hidden::after {
+.playing-card.hidden::after {
   content: '?';
   color: white;
   font-size: 28px;
 }
 
-.card.kobayakawa {
+.playing-card.kobayakawa {
   width: 70px;
   height: 100px;
   font-size: 32px;
@@ -271,12 +271,12 @@ body {
   box-shadow: 0 0 15px rgba(243, 156, 18, 0.3);
 }
 
-.card.discarded {
+.playing-card.discarded {
   opacity: 0.5;
   transform: rotate(-5deg);
 }
 
-.card.revealed {
+.playing-card.revealed {
   animation: reveal 0.5s ease;
 }
 
@@ -496,13 +496,13 @@ body {
     padding: 12px;
   }
 
-  .card {
+  .playing-card {
     width: 48px;
     height: 68px;
     font-size: 20px;
   }
 
-  .card.kobayakawa {
+  .playing-card.kobayakawa {
     width: 60px;
     height: 85px;
     font-size: 28px;

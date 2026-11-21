@@ -179,7 +179,7 @@ export default function GameRoom() {
           {game.kobayakawa !== null && (
             <div style={{ marginTop: '16px' }}>
               <p className="pot-label" style={{ color: 'var(--color-gold-dark)' }}>小早川</p>
-              <div className="card kobayakawa">{game.kobayakawa}</div>
+              <div className="playing-card kobayakawa">{game.kobayakawa}</div>
             </div>
           )}
 
@@ -408,7 +408,7 @@ function PlayerArea({
 
       {!showHand && (
         <div className="player-hand">
-          <div className="card hidden">?</div>
+          <div className="playing-card hidden">?</div>
         </div>
       )}
 
@@ -424,7 +424,7 @@ function PlayerArea({
       {player.discarded.length > 0 && (
         <div style={{ marginTop: '8px', display: 'flex', gap: '4px', justifyContent: 'center' }}>
           {player.discarded.map((card, i) => (
-            <div key={i} className="card discarded" style={{ width: '32px', height: '46px', fontSize: '14px' }}>
+            <div key={i} className="playing-card discarded" style={{ width: '32px', height: '46px', fontSize: '14px' }}>
               {card}
             </div>
           ))}
