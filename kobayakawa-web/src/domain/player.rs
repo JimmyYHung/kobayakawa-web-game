@@ -2,8 +2,21 @@ use crate::domain::card::Card;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub enum PlayerController {
+    #[default]
+    Human,
+    Ai { strategy: u8 },
+}
+
+impl PlayerController {
+    pub fn is_ai(&self) -> bool {
+        matches!(self, PlayerController::Ai { .. })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BetDecision {
     Fight,
     Pass,
@@ -23,6 +36,7 @@ pub struct Player {
     pub bet: Option<BetDecision>,
     pub rounds_won: u8,
     pub is_ready: bool,
+    pub controller: PlayerController,
 }
 
 impl Player {
@@ -40,6 +54,7 @@ impl Player {
             bet: None,
             rounds_won: 0,
             is_ready: false,
+            controller: PlayerController::default(),
         }
     }
 

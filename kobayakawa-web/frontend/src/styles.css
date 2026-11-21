@@ -449,6 +449,7 @@ body {
 }
 
 .landing-rules {
+  margin-top: 48px;
   max-width: 800px;
   text-align: left;
   background: var(--color-surface);

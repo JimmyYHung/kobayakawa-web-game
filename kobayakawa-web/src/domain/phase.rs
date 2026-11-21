@@ -50,3 +50,20 @@ mod tests {
         assert!(Phase::Finished.is_playing() == false);
     }
 }
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowState {
+    #[default]
+    PlayerTurn,
+    AiThinking,
+    AiActing,
+    GameOver,
+}
+
+impl FlowState {
+    pub fn is_ai_active(&self) -> bool {
+        matches!(self, FlowState::AiThinking | FlowState::AiActing)
+    }
+}

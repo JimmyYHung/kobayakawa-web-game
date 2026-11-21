@@ -100,6 +100,74 @@ impl GameService {
         Ok(self.game_repo.get_by_room(room_id).await?)
     }
 
+    /// Run one AI turn synchronously if the current actor is an AI.
+    pub async fn auto_act_if_ai(
+        &self,
+        game_id: Uuid,
+        strategy: &dyn crate::domain::ai::AiStrategy,
+    ) -> Result<Vec<GameEvent>, GameServiceError> {
+        let mut game = match self.game_repo.get(game_id).await? {
+            Some(g) => g,
+            None => return Ok(vec![]),
+        };
+
+        let actor_id = match game.current_actor {
+            Some(id) => id,
+            None => return Ok(vec![]),
+        };
+
+        let is_ai = game.get_player(actor_id).map(|p| p.controller.is_ai()).unwrap_or(false);
+        if !is_ai {
+            return Ok(vec![]);
+        }
+
+        let self_player = game.get_player(actor_id).unwrap();
+        let snapshot = crate::domain::ai::GameStateSnapshot {
+            game_id,
+            phase: game.phase,
+            round: game.round,
+            kobayakawa: game.kobayakawa.map(|c| c.value() as i32),
+            pot: game.pot,
+            self_player_id: actor_id,
+            self_hand: self_player.hand.map(|c| c.value() as i32),
+            self_pending_draw: self_player.pending_draw.map(|c| c.value() as i32),
+            self_coins: self_player.coins,
+            players: game.players.iter().map(|p| crate::domain::ai::AiPlayerView {
+                id: p.id,
+                seat: p.seat,
+                coins: p.coins,
+                has_acted: p.has_acted,
+                bet: p.bet,
+                is_ai: p.controller.is_ai(),
+                hand_visible: if p.id == actor_id { p.hand.map(|c| c.value() as i32) } else { None },
+            }).collect(),
+        };
+
+        let legal = vec![crate::domain::ai::LegalAction::DrawAndDiscardFirst];
+        if std::env::var("AI_DEBUG").is_ok() {
+            eprintln!("[AI_DEBUG] strategy={} legal={:?} hand={:?} pending={:?}",
+                strategy.name(), legal, snapshot.self_hand, snapshot.self_pending_draw);
+        }
+        let chosen = strategy.choose_action(&snapshot, &legal);
+        if std::env::var("AI_DEBUG").is_ok() {
+            eprintln!("[AI_DEBUG] chosen={:?}", chosen);
+        }
+
+        let action = match chosen {
+            crate::domain::ai::LegalAction::DrawAndDiscardFirst => Action::draw_first_step(),
+            crate::domain::ai::LegalAction::DrawAndDiscardKeepHand => Action::draw_second_step(crate::domain::action::Keep::Hand),
+            crate::domain::ai::LegalAction::DrawAndDiscardKeepDrawn => Action::draw_second_step(crate::domain::action::Keep::Drawn),
+            crate::domain::ai::LegalAction::ReplaceKobayakawa => Action::ReplaceKobayakawa,
+        };
+
+        let events = Rules::process_action(&mut game, actor_id, action)?;
+        self.persistence.save_game(&game).await?;
+        for event in &events {
+            self.persistence.save_event(event).await?;
+        }
+        Ok(events)
+    }
+
     pub async fn process_action(
         &self,
         game_id: Uuid,

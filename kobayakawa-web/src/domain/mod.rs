@@ -4,5 +4,6 @@ pub mod room;
 pub mod game;
 pub mod phase;
 pub mod action;
+pub mod ai;
 pub mod event;
 pub mod rules;

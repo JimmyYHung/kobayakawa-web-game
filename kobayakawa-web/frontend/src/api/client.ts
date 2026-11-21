@@ -22,13 +22,17 @@ async function request<T>(
     ...options,
   });
 
-  const data: ApiResponse<T> = await response.json();
+  const data: any = await response.json();
 
-  if (!data.ok) {
-    throw new ApiError(data.error?.code || 'UNKNOWN_ERROR', data.error?.message || 'Unknown error');
+  if (typeof data.ok === 'boolean') {
+    if (!data.ok) {
+      throw new ApiError(data.error?.code || 'UNKNOWN_ERROR', data.error?.message || 'Unknown error');
+    }
+    return data.data as T;
   }
 
-  return data.data as T;
+  // Backend returns raw payload without envelope
+  return data as T;
 }
 
 export class ApiError extends Error {
