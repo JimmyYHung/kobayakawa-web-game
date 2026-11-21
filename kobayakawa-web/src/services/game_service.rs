@@ -9,6 +9,9 @@ use crate::repositories::room_repository::RoomRepository;
 use crate::services::persistence::PersistenceService;
 use thiserror::Error;
 use chrono::Utc;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 #[derive(Debug, Error)]
@@ -46,6 +49,7 @@ pub struct GameService {
     game_repo: GameRepository,
     room_repo: RoomRepository,
     persistence: PersistenceService,
+    ai_generations: Arc<Mutex<HashMap<Uuid, u64>>>,
 }
 
 impl GameService {
@@ -58,6 +62,7 @@ impl GameService {
             game_repo,
             room_repo,
             persistence,
+            ai_generations: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -98,6 +103,38 @@ impl GameService {
 
     pub async fn get_game_by_room(&self, room_id: Uuid) -> Result<Option<Game>, GameServiceError> {
         Ok(self.game_repo.get_by_room(room_id).await?)
+    }
+
+    /// Cancel any pending AI scheduling for a game (restart/mode change/unmount).
+    pub async fn cancel_ai(&self, game_id: Uuid) {
+        let mut g = self.ai_generations.lock().await;
+        if let Some(v) = g.get_mut(&game_id) {
+            *v = v.wrapping_add(1);
+        }
+    }
+
+    /// Schedule an AI turn with a generation token; returns immediately.
+    /// The spawned task checks the generation before acting.
+    pub fn schedule_ai_turn(&self, game_id: Uuid) {
+        let gens = self.ai_generations.clone();
+        let svc = self.clone();
+        tokio::spawn(async move {
+            // register generation
+            let gen = {
+                let mut g = gens.lock().await;
+                let v = g.entry(game_id).or_insert(0);
+                *v
+            };
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            // check generation still valid
+            {
+                let g = gens.lock().await;
+                if g.get(&game_id).copied().unwrap_or(0) != gen {
+                    return; // cancelled
+                }
+            }
+            let _ = svc.auto_act_if_ai(game_id, &crate::domain::ai::HeuristicStrategy).await;
+        });
     }
 
     /// Run one AI turn synchronously if the current actor is an AI.
