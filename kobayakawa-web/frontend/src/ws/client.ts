@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useGameStore } from '../state/gameStore';
 import { useAuthStore } from '../state/authStore';
 
@@ -217,12 +218,14 @@ export function useWebSocket() {
 
   // This hook just provides access to the singleton
   // Actual connection is managed by the pages
+  const connect = useCallback(() => {
+    if (roomId && playerId && token) {
+      wsClient.connect(roomId, playerId, token);
+    }
+  }, [roomId, playerId, token]);
+
   return {
-    connect: () => {
-      if (roomId && playerId && token) {
-        wsClient.connect(roomId, playerId, token);
-      }
-    },
+    connect,
     disconnect: () => wsClient.disconnect(),
     send: (msg: ClientMessage) => wsClient.send(msg),
     on: wsClient.on.bind(wsClient),

@@ -56,14 +56,15 @@ async fn main() -> anyhow::Result<()> {
     let persistence = PersistenceService::new(pool.clone());
     let room_repo = RoomRepository::new(persistence.clone());
     let game_repo = GameRepository::new(persistence.clone());
-    let room_service = RoomService::new(room_repo, persistence.clone());
+    let ws_hub = WsHub::new();
     let game_service = GameService::new(
         game_repo,
         RoomRepository::new(persistence.clone()),
-        persistence,
+        persistence.clone(),
     );
-    let ws_hub = WsHub::new();
-
+    let room_service = RoomService::new(room_repo, persistence.clone())
+        .with_ws_hub(ws_hub.clone())
+        .with_game_service(game_service.clone());
     // Build CORS layer
     let origins: Vec<axum::http::HeaderValue> = config
         .cors

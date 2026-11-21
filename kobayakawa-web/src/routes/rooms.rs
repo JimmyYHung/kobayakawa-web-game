@@ -55,6 +55,30 @@ pub struct JoinAiResponse {
 }
 
 #[derive(Debug, Serialize)]
+pub struct PlayerResponse {
+    pub id: Uuid,
+    pub seat: u8,
+    pub name: String,
+    pub controller: String,
+    pub is_ready: bool,
+}
+
+impl From<crate::services::persistence::PlayerInfo> for PlayerResponse {
+    fn from(p: crate::services::persistence::PlayerInfo) -> Self {
+        Self {
+            id: p.id,
+            seat: p.seat,
+            name: p.name,
+            controller: match p.controller {
+                crate::domain::player::PlayerController::Human => "human".to_string(),
+                crate::domain::player::PlayerController::Ai { .. } => "ai".to_string(),
+            },
+            is_ready: p.is_ready,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
 pub struct RoomResponse {
     pub id: Uuid,
     pub code: String,
@@ -65,6 +89,7 @@ pub struct RoomResponse {
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
     pub player_count: usize,
+    pub players: Vec<PlayerResponse>,
 }
 
 impl From<Room> for RoomResponse {
@@ -79,6 +104,7 @@ impl From<Room> for RoomResponse {
             created_at: room.created_at,
             updated_at: room.updated_at,
             player_count: 0, // Will be filled by service
+            players: vec![],
         }
     }
 }
@@ -102,8 +128,10 @@ pub async fn create_room(
         .await?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
+    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
+    room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
 
     Ok(Json(CreateRoomResponse {
         room: room_resp,
@@ -122,8 +150,10 @@ pub async fn get_room(
         .ok_or_else(|| ApiError::NotFound("Room not found".to_string()))?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
+    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
+    room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
 
     Ok(Json(room_resp))
 }
@@ -138,8 +168,10 @@ pub async fn get_room_by_code(
         .ok_or_else(|| ApiError::NotFound("Room not found".to_string()))?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
+    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
+    room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
 
     Ok(Json(room_resp))
 }
@@ -158,8 +190,10 @@ pub async fn join_room(
         room_service.join_room(&room.code, req.player_name).await?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
+    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
+    room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
 
     Ok(Json(JoinRoomResponse {
         room: room_resp,
@@ -218,8 +252,10 @@ pub async fn update_settings(
         .update_settings(room_id, player_id, req.settings)
         .await?;
     let player_count = room_service.repository.count_players(room.id).await?;
+    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
+    room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
 
     Ok(Json(room_resp))
 }
@@ -232,8 +268,10 @@ pub async fn join_ai_by_code(
     let (room, player_id, seat) = room_service.join_ai(&code, req.strategy).await?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
+    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
+    room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
 
     Ok(Json(JoinAiResponse {
         room: room_resp,
@@ -250,8 +288,10 @@ pub async fn join_room_by_code(
     let (room, player_id, seat, token) = room_service.join_room(&code, req.player_name).await?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
+    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
+    room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
 
     Ok(Json(JoinRoomResponse {
         room: room_resp,

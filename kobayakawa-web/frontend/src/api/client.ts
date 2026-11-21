@@ -103,6 +103,7 @@ export interface RoomResponse {
   created_at: string;
   updated_at: string;
   player_count: number;
+  players: { id: string; seat: number; name: string; controller: string; is_ready: boolean }[];
 }
 
 export interface RoomSettings {

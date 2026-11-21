@@ -103,7 +103,8 @@ export default function Lobby() {
   const handleStartGame = async () => {
     if (!roomId || !playerId) return;
     try {
-      await roomApi.startGame(roomId, playerId);
+      const res = await roomApi.startGame(roomId, playerId);
+      if (res?.game_id) navigate(`/game/${res.game_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '開始遊戲失敗');
     }
@@ -141,7 +142,8 @@ export default function Lobby() {
   const handleJoinAi = async (strategy: number) => {
     if (!roomCode) return;
     try {
-      await roomApi.joinAi(roomCode, strategy);
+      const res = await roomApi.joinAi(roomCode, strategy);
+      if (res?.room) setRoom(res.room);
     } catch (err) {
       setError(err instanceof Error ? err.message : '加入 AI 失敗');
     }
@@ -180,7 +182,7 @@ export default function Lobby() {
             <h2 style={{ fontSize: '24px', fontWeight: '700', color: 'var(--color-primary)' }}>
               房間 {room.code}
             </h2>
-            <p className="text-muted">座位：? / {room.max_players} 人</p>
+            <p className="text-muted">座位：{room.player_count} / {room.max_players} 人</p>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button className="btn btn-secondary btn-sm" onClick={handleCopyInvite}>
@@ -201,11 +203,17 @@ export default function Lobby() {
       <div className="card mb-4">
         <h3 style={{ marginBottom: '16px' }}>玩家列表</h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '12px' }}>
-          {/* Since we don't have player list from REST API, we'll show placeholder */}
-          <div className="player-area" style={{ opacity: 0.5 }}>
-            <p className="player-name">等待玩家加入...</p>
-            <p className="text-muted">透過 WebSocket 即時更新</p>
-          </div>
+          {room.players.map((p) => (
+            <div key={p.id} className="player-area">
+              <p className="player-name">{p.name}</p>
+              <p className="text-muted">{p.controller === 'ai' ? 'AI' : '真人'} · 座位 {p.seat}</p>
+            </div>
+          ))}
+          {room.players.length === 0 && (
+            <div className="player-area" style={{ opacity: 0.5 }}>
+              <p className="player-name">等待玩家加入...</p>
+            </div>
+          )}
         </div>
       </div>
 

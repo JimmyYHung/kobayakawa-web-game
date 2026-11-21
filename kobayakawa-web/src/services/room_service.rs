@@ -1,4 +1,6 @@
 use crate::domain::player::PlayerController;
+use crate::services::game_service::GameService;
+use crate::ws::hub::WsHub;
 use crate::domain::room::{Room, RoomSettings, RoomStatus};
 use crate::repositories::room_repository::RoomRepository;
 use crate::services::persistence::PersistenceService;
@@ -40,7 +42,9 @@ pub enum RoomServiceError {
 #[derive(Clone)]
 pub struct RoomService {
     pub repository: RoomRepository,
-    persistence: PersistenceService,
+    pub persistence: PersistenceService,
+    pub ws_hub: Option<WsHub>,
+    pub game_service: Option<GameService>,
 }
 
 impl RoomService {
@@ -48,7 +52,19 @@ impl RoomService {
         Self {
             repository,
             persistence,
+            ws_hub: None,
+            game_service: None,
         }
+    }
+
+    pub fn with_ws_hub(mut self, hub: WsHub) -> Self {
+        self.ws_hub = Some(hub);
+        self
+    }
+
+    pub fn with_game_service(mut self, gs: GameService) -> Self {
+        self.game_service = Some(gs);
+        self
     }
 
     pub async fn create_room(
@@ -124,6 +140,17 @@ impl RoomService {
                 player.controller,
             )
             .await?;
+
+        // AI players are auto-ready
+        self.persistence.set_player_ready(player_id, true).await.ok();
+
+        if let Some(hub) = &self.ws_hub {
+            let player_count = self.repository.count_players(room.id).await.unwrap_or(0);
+            let mut room_resp: crate::routes::rooms::RoomResponse = room.clone().into();
+            room_resp.player_count = player_count;
+            let room_value = serde_json::to_value(&room_resp).unwrap_or_default();
+            hub.broadcast_to_room(room.id, crate::ws::message::ServerMessage::RoomUpdated { room: room_value }).await;
+        }
 
         Ok((room, player_id, seat))
     }
@@ -239,9 +266,9 @@ impl RoomService {
             return Err(RoomServiceError::InvalidPlayerCount);
         }
 
-        // Check all players ready
+        // Check all players ready (host is implicitly ready)
         let players = self.persistence.get_players(room_id).await?;
-        if !players.iter().all(|p| p.is_ready) {
+        if !players.iter().all(|p| p.is_ready || Some(p.id) == room.host_player_id) {
             return Err(RoomServiceError::InvalidPlayerCount); // Using as "not all ready"
         }
 
@@ -251,9 +278,12 @@ impl RoomService {
         updated_room.updated_at = Utc::now();
         self.repository.update(&updated_room).await?;
 
-        // Create game - this will be done by game_service
-        // Return game_id placeholder, actual creation in game_service
-        Ok(Uuid::new_v4())
+        let game_id = if let Some(gs) = &self.game_service {
+            gs.create_game(room_id).await.map_err(|_| RoomServiceError::Internal("create game failed".to_string()))?.id
+        } else {
+            Uuid::new_v4()
+        };
+        Ok(game_id)
     }
 
     pub async fn get_room(&self, room_id: Uuid) -> Result<Option<Room>, RoomServiceError> {
