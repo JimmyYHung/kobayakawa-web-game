@@ -20,9 +20,22 @@ export default function Landing() {
     setError(null);
     setCreating(true);
 
+    const name = hostName.trim();
+
+    if (!name) {
+      setError('請輸入暱稱');
+      setCreating(false);
+      return;
+    }
+    if (name.length > 20) {
+      setError('暱稱最多 20 個字元');
+      setCreating(false);
+      return;
+    }
+
     try {
       const response = await roomApi.create({
-        host_name: hostName.trim(),
+        host_name: name,
         max_players: maxPlayers,
       });
 
@@ -47,8 +60,27 @@ export default function Landing() {
     setError(null);
     setJoining(true);
 
+    const name = joinName.trim();
+    const code = joinCode.trim().toUpperCase();
+
+    if (!name) {
+      setError('請輸入暱稱');
+      setJoining(false);
+      return;
+    }
+    if (name.length > 20) {
+      setError('暱稱最多 20 個字元');
+      setJoining(false);
+      return;
+    }
+    if (!code) {
+      setError('請輸入房間代碼');
+      setJoining(false);
+      return;
+    }
+
     try {
-      const response = await roomApi.joinByCode(joinCode.trim().toUpperCase(), joinName.trim());
+      const response = await roomApi.joinByCode(code, name);
 
       setAuth({
         id: response.player_id,
@@ -94,7 +126,7 @@ export default function Landing() {
 
       <div className="card" style={{ maxWidth: '400px', width: '100%' }}>
         {activeTab === 'create' ? (
-          <form onSubmit={handleCreateRoom}>
+          <form onSubmit={handleCreateRoom} noValidate>
             <div style={{ marginBottom: '16px' }}>
               <label className="label" htmlFor="hostName">您的暱稱</label>
               <input
@@ -129,7 +161,7 @@ export default function Landing() {
             </button>
           </form>
         ) : (
-          <form onSubmit={handleJoinRoom}>
+          <form onSubmit={handleJoinRoom} noValidate>
             <div style={{ marginBottom: '16px' }}>
               <label className="label" htmlFor="joinName">您的暱稱</label>
               <input

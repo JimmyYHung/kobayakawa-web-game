@@ -22,7 +22,13 @@ async function request<T>(
     ...options,
   });
 
-  const data: unknown = await response.json();
+  // Guard against empty / non-JSON bodies (e.g. 404 or extractor failures)
+  let data: unknown = null;
+  try {
+    data = await response.json();
+  } catch {
+    // Empty or non-JSON body; leave data as null
+  }
 
   if (typeof data === 'object' && data !== null && 'ok' in data) {
     const envelope = data as { ok: unknown; data?: T; error?: unknown };
@@ -33,6 +39,10 @@ async function request<T>(
       const err = envelope.error as { code: string; message: string; details?: unknown } | undefined;
       throw new ApiError(err?.code || 'UNKNOWN_ERROR', err?.message || 'Unknown error', err?.details);
     }
+  }
+
+  if (!response.ok) {
+    throw new ApiError('HTTP_ERROR', `HTTP ${response.status}`, undefined);
   }
 
   // Backend returns raw payload without envelope
@@ -111,37 +121,37 @@ export interface UpdateSettingsRequest {
 
 export const roomApi = {
   create: (req: CreateRoomRequest) =>
-    request<CreateRoomResponse>('/api/rooms', {
+    request<CreateRoomResponse>('/rooms', {
       method: 'POST',
       body: JSON.stringify(req),
     }),
 
   get: (roomId: string) =>
-    request<RoomResponse>(`/api/rooms/${roomId}`),
+    request<RoomResponse>(`/rooms/${roomId}`),
 
   getByCode: (code: string) =>
-    request<RoomResponse>(`/api/rooms/code/${code}`),
+    request<RoomResponse>(`/rooms/code/${code}`),
 
   join: (roomId: string, playerName: string) =>
-    request<JoinRoomResponse>(`/api/rooms/${roomId}/join`, {
+    request<JoinRoomResponse>(`/rooms/${roomId}/join`, {
       method: 'POST',
       body: JSON.stringify({ player_name: playerName }),
     }),
 
   joinByCode: (roomCode: string, playerName: string) =>
-    request<JoinRoomResponse>(`/api/rooms/code/${roomCode}/join`, {
+    request<JoinRoomResponse>(`/rooms/code/${roomCode}/join`, {
       method: 'POST',
       body: JSON.stringify({ player_name: playerName }),
     }),
 
   joinAi: (roomCode: string, strategy?: number) =>
-    request<JoinAiResponse>(`/api/rooms/code/${roomCode}/join-ai`, {
+    request<JoinAiResponse>(`/rooms/code/${roomCode}/join-ai`, {
       method: 'POST',
       body: JSON.stringify({ strategy }),
     }),
 
   leave: (roomId: string, playerId: string) =>
-    request<void>(`/api/rooms/${roomId}/leave`, {
+    request<void>(`/rooms/${roomId}/leave`, {
       method: 'POST',
       headers: {
         'X-Player-Id': playerId,
@@ -149,7 +159,7 @@ export const roomApi = {
     }),
 
   setReady: (roomId: string, playerId: string, ready: boolean) =>
-    request<void>(`/api/rooms/${roomId}/ready`, {
+    request<void>(`/rooms/${roomId}/ready`, {
       method: 'POST',
       headers: {
         'X-Player-Id': playerId,
@@ -158,7 +168,7 @@ export const roomApi = {
     }),
 
   startGame: (roomId: string, hostId: string) =>
-    request<void>(`/api/rooms/${roomId}/start`, {
+    request<void>(`/rooms/${roomId}/start`, {
       method: 'POST',
       headers: {
         'X-Player-Id': hostId,
@@ -166,7 +176,7 @@ export const roomApi = {
     }),
 
   updateSettings: (roomId: string, playerId: string, settings: RoomSettings) =>
-    request<void>(`/api/rooms/${roomId}/settings`, {
+    request<void>(`/rooms/${roomId}/settings`, {
       method: 'POST',
       headers: {
         'X-Player-Id': playerId,
@@ -248,7 +258,7 @@ export interface GameEvent {
 
 export const gameApi = {
   action: (gameId: string, playerId: string, data: ActionRequest) =>
-    request<{ events: GameEvent[] }>(`/api/games/${gameId}/action`, {
+    request<{ events: GameEvent[] }>(`/games/${gameId}/action`, {
       method: 'POST',
       headers: {
         'X-Player-Id': playerId,
@@ -257,7 +267,7 @@ export const gameApi = {
     }),
 
   bet: (gameId: string, playerId: string, data: BetRequest) =>
-    request<{ events: GameEvent[] }>(`/api/games/${gameId}/bet`, {
+    request<{ events: GameEvent[] }>(`/games/${gameId}/bet`, {
       method: 'POST',
       headers: {
         'X-Player-Id': playerId,
@@ -267,7 +277,7 @@ export const gameApi = {
 
   setPlayerController: (gameId: string, playerId: string, controller: 'human' | 'ai') =>
     request<{ ok: boolean; data: { player_id: string; controller: string } }>(
-      `/api/games/${gameId}/controller`,
+      `/games/${gameId}/controller`,
       {
         method: 'POST',
         headers: {
@@ -278,26 +288,26 @@ export const gameApi = {
     ),
 
   resolve: (gameId: string) =>
-    request<{ events: GameEvent[] }>(`/api/games/${gameId}/resolve`, {
+    request<{ events: GameEvent[] }>(`/games/${gameId}/resolve`, {
       method: 'POST',
     }),
 
   getState: (gameId: string, playerId: string) =>
-    request<GameStateResponse>(`/api/games/${gameId}/state`, {
+    request<GameStateResponse>(`/games/${gameId}/state`, {
       headers: {
         'X-Player-Id': playerId,
       },
     }),
 
   getEvents: (gameId: string, playerId: string) =>
-    request<{ events: GameEvent[] }>(`/api/games/${gameId}/events`, {
+    request<{ events: GameEvent[] }>(`/games/${gameId}/events`, {
       headers: {
         'X-Player-Id': playerId,
       },
     }),
 
   actionTimeout: (gameId: string, playerId: string) =>
-    request<{ events: GameEvent[] }>(`/api/games/${gameId}/action/timeout`, {
+    request<{ events: GameEvent[] }>(`/games/${gameId}/action/timeout`, {
       method: 'POST',
       headers: {
         'X-Player-Id': playerId,
@@ -305,7 +315,7 @@ export const gameApi = {
     }),
 
   betTimeout: (gameId: string, playerId: string) =>
-    request<{ events: GameEvent[] }>(`/api/games/${gameId}/bet/timeout`, {
+    request<{ events: GameEvent[] }>(`/games/${gameId}/bet/timeout`, {
       method: 'POST',
       headers: {
         'X-Player-Id': playerId,

@@ -42,7 +42,7 @@ describe('api/client roomApi', () => {
 
     expect(result).toEqual({ room: { id: 'r1' }, player_id: 'p1', token: 'tok' });
     const { url, init } = lastRequest();
-    expect(url).toBe('/api/api/rooms');
+    expect(url).toBe('/api/rooms');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toEqual({ host_name: 'Alice', max_players: 4 });
   });
@@ -54,7 +54,7 @@ describe('api/client roomApi', () => {
 
     expect(result).toEqual({ id: 'r1', code: 'ABCD' });
     const { url, init } = lastRequest();
-    expect(url).toBe('/api/api/rooms/r1');
+    expect(url).toBe('/api/rooms/r1');
     expect(init.method).toBeUndefined();
   });
 
@@ -78,7 +78,7 @@ describe('api/client roomApi', () => {
     await roomApi.join('r1', 'Bob');
 
     const { url, init } = lastRequest();
-    expect(url).toBe('/api/api/rooms/r1/join');
+    expect(url).toBe('/api/rooms/r1/join');
     expect(init.method).toBe('POST');
     const headers = new Headers(init.headers as HeadersInit);
     expect(JSON.parse(init.body as string)).toEqual({ player_name: 'Bob' });
@@ -96,7 +96,7 @@ describe('api/client gameApi', () => {
     });
 
     const { url, init } = lastRequest();
-    expect(url).toBe('/api/api/games/g1/action');
+    expect(url).toBe('/api/games/g1/action');
     expect(init.method).toBe('POST');
     const headers = new Headers(init.headers as HeadersInit);
     expect(headers.get('X-Player-Id')).toBe('p1');
@@ -125,7 +125,7 @@ describe('api/client gameApi', () => {
     await gameApi.getState('g1', 'p1');
 
     const { url, init } = lastRequest();
-    expect(url).toBe('/api/api/games/g1/state');
+    expect(url).toBe('/api/games/g1/state');
     expect(init.method).toBeUndefined();
     const headers = new Headers(init.headers as HeadersInit);
     expect(headers.get('X-Player-Id')).toBe('p1');

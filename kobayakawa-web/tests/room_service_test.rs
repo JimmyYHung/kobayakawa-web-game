@@ -128,7 +128,10 @@ async fn test_leave_room_host_transfer() {
         .join_room(&room.code, "P2".to_string())
         .await
         .unwrap();
-    let (_, _, _, _) = service.join_room(&room.code, "P3".to_string()).await.unwrap();
+    let (_, _, _, _) = service
+        .join_room(&room.code, "P3".to_string())
+        .await
+        .unwrap();
 
     // Host 離開，應轉讓給座次最小的 P2
     let new_host = service.leave_room(room.id, host_id).await.unwrap().unwrap();

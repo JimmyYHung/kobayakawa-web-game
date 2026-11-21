@@ -113,7 +113,9 @@ impl WsHub {
 
     async fn ensure_room_broadcast(&self, room_id: Uuid) {
         let mut broadcasts = self.room_broadcasts.write().await;
-        broadcasts.entry(room_id).or_insert_with(|| broadcast::channel(100).0);
+        broadcasts
+            .entry(room_id)
+            .or_insert_with(|| broadcast::channel(100).0);
     }
 
     async fn handle_client_message(&self, room_id: Uuid, player_id: Uuid, msg: ClientMessage) {

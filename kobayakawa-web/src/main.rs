@@ -39,7 +39,13 @@ async fn main() -> anyhow::Result<()> {
     info!("Configuration loaded");
 
     // Initialize database
-    let pool = sqlx::SqlitePool::connect(&config.database.url).await?;
+    let db_url =
+        if config.database.url.starts_with("sqlite:") && !config.database.url.contains("mode=") {
+            format!("{}?mode=rwc", config.database.url)
+        } else {
+            config.database.url.clone()
+        };
+    let pool = sqlx::SqlitePool::connect(&db_url).await?;
     info!("Database connected: {}", config.database.url);
 
     // Run migrations
@@ -78,6 +84,7 @@ async fn main() -> anyhow::Result<()> {
             axum::http::header::CONTENT_TYPE,
             axum::http::header::AUTHORIZATION,
             "x-requested-with".parse().unwrap(),
+            "x-player-id".parse().unwrap(),
         ])
         .allow_credentials(config.cors.allow_credentials);
 
@@ -88,6 +95,10 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/rooms/code/:code", get(rooms::get_room_by_code))
         .route("/api/rooms/:room_id/join", post(rooms::join_room))
         .route("/api/rooms/code/:code/join", post(rooms::join_room_by_code))
+        .route(
+            "/api/rooms/code/:code/join-ai",
+            post(rooms::join_ai_by_code),
+        )
         .route("/api/rooms/:room_id/leave", post(rooms::leave_room))
         .route("/api/rooms/:room_id/ready", post(rooms::set_ready))
         .route("/api/rooms/:room_id/start", post(rooms::start_game))
@@ -130,7 +141,8 @@ async fn main() -> anyhow::Result<()> {
                 .layer(TraceLayer::new_for_http())
                 .layer(CompressionLayer::new())
                 .layer(cors)
-                .layer(middleware::from_fn(add_request_id)),
+                .layer(middleware::from_fn(add_request_id))
+                .layer(middleware::from_fn(player_id_middleware)),
         );
 
     // Start server
@@ -144,6 +156,23 @@ async fn main() -> anyhow::Result<()> {
 
     info!("Server stopped");
     Ok(())
+}
+
+async fn player_id_middleware(
+    mut request: axum::http::Request<axum::body::Body>,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if let Some(value) = request
+        .headers()
+        .get(axum::http::header::HeaderName::from_static("x-player-id"))
+    {
+        if let Ok(s) = value.to_str() {
+            if let Ok(player_id) = uuid::Uuid::parse_str(s) {
+                request.extensions_mut().insert(player_id);
+            }
+        }
+    }
+    next.run(request).await
 }
 
 async fn add_request_id(

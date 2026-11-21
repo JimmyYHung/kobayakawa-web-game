@@ -63,7 +63,7 @@ impl Default for AppConfig {
                 workers: None,
             },
             database: DatabaseConfig {
-                url: "sqlite:kobayakawa.db".to_string(),
+                url: "sqlite:kobayakawa.db?mode=rwc".to_string(),
                 max_connections: 10,
             },
             cors: CorsConfig {
