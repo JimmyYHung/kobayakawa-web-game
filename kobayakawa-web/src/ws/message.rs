@@ -10,15 +10,28 @@ use uuid::Uuid;
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
     // Room messages
-    JoinRoom { room_code: String, player_name: String },
+    JoinRoom {
+        room_code: String,
+        player_name: String,
+    },
     LeaveRoom,
-    SetReady { ready: bool },
+    SetReady {
+        ready: bool,
+    },
     StartGame,
-    UpdateSettings { settings: Value },
+    UpdateSettings {
+        settings: Value,
+    },
 
     // Game messages
-    Action { request_id: Uuid, action: Action },
-    Bet { request_id: Uuid, decision: BetDecision },
+    Action {
+        request_id: Uuid,
+        action: Action,
+    },
+    Bet {
+        request_id: Uuid,
+        decision: BetDecision,
+    },
     RequestState,
     RequestEvents,
 
@@ -31,30 +44,78 @@ pub enum ClientMessage {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
     // Room events
-    RoomUpdated { room: Value },
-    PlayerJoined { player: Value },
-    PlayerLeft { player_id: Uuid, new_host: Option<Uuid> },
-    HostChanged { new_host_id: Uuid },
-    PlayerReady { player_id: Uuid, ready: bool },
+    RoomUpdated {
+        room: Value,
+    },
+    PlayerJoined {
+        player: Value,
+    },
+    PlayerLeft {
+        player_id: Uuid,
+        new_host: Option<Uuid>,
+    },
+    HostChanged {
+        new_host_id: Uuid,
+    },
+    PlayerReady {
+        player_id: Uuid,
+        ready: bool,
+    },
 
     // Game events
-    GameStarted { game_id: Uuid },
-    PhaseChanged { phase: Phase, round: u8 },
-    TurnChanged { current_actor: Option<Uuid>, player_id: Option<Uuid> },
-    CardDrawn { player_id: Uuid, card: Option<u8>, visible_to: Uuid },
-    CardDiscarded { player_id: Uuid, discarded_card: u8, kept_card: u8 },
-    KobayakawaReplaced { old_kobayakawa: Option<u8>, new_kobayakawa: u8 },
-    BetSubmitted { player_id: Uuid, decision: BetDecision },
+    GameStarted {
+        game_id: Uuid,
+    },
+    PhaseChanged {
+        phase: Phase,
+        round: u8,
+    },
+    TurnChanged {
+        current_actor: Option<Uuid>,
+        player_id: Option<Uuid>,
+    },
+    CardDrawn {
+        player_id: Uuid,
+        card: Option<u8>,
+        visible_to: Uuid,
+    },
+    CardDiscarded {
+        player_id: Uuid,
+        discarded_card: u8,
+        kept_card: u8,
+    },
+    KobayakawaReplaced {
+        old_kobayakawa: Option<u8>,
+        new_kobayakawa: u8,
+    },
+    BetSubmitted {
+        player_id: Uuid,
+        decision: BetDecision,
+    },
     AllBetsSubmitted,
-    CardsRevealed { revealed: Vec<Value> },
-    RoundResolved { winner: Option<Uuid>, details: Value },
-    GameFinished { winner: Option<Uuid>, final_scores: Vec<Value> },
+    CardsRevealed {
+        revealed: Vec<Value>,
+    },
+    RoundResolved {
+        winner: Option<Uuid>,
+        details: Value,
+    },
+    GameFinished {
+        winner: Option<Uuid>,
+        final_scores: Vec<Value>,
+    },
 
     // State updates
-    StateUpdated { visible_state: Value },
+    StateUpdated {
+        visible_state: Value,
+    },
 
     // Errors
-    Error { code: String, message: String, request_id: Option<Uuid> },
+    Error {
+        code: String,
+        message: String,
+        request_id: Option<Uuid>,
+    },
 
     // Pong
     Pong,
@@ -63,82 +124,91 @@ pub enum ServerMessage {
 impl ServerMessage {
     pub fn from_game_event(event: &GameEvent) -> Option<Self> {
         match event.event_type.as_str() {
-            "room_updated" => {
-                Some(ServerMessage::RoomUpdated { room: event.payload.clone() })
-            }
-            "player_joined" => {
-                Some(ServerMessage::PlayerJoined { player: event.payload.clone() })
-            }
-            "player_left" => {
-                Some(ServerMessage::PlayerLeft {
-                    player_id: event.payload["player_id"].as_str().and_then(|s| Uuid::parse_str(s).ok()).unwrap(),
-                    new_host: event.payload["new_host"].as_str().and_then(|s| Uuid::parse_str(s).ok()),
-                })
-            }
-            "game_started" => {
-                Some(ServerMessage::GameStarted { game_id: event.game_id })
-            }
-            "phase_changed" => {
-                Some(ServerMessage::PhaseChanged {
-                    phase: event.phase,
-                    round: event.round,
-                })
-            }
-            "turn_changed" => {
-                Some(ServerMessage::TurnChanged {
-                    current_actor: event.payload["current_actor"].as_str().and_then(|s| Uuid::parse_str(s).ok()),
-                    player_id: event.payload["player_id"].as_str().and_then(|s| Uuid::parse_str(s).ok()),
-                })
-            }
-            "card_drawn" => {
-                Some(ServerMessage::CardDrawn {
-                    player_id: event.payload["player_id"].as_str().and_then(|s| Uuid::parse_str(s).ok()).unwrap(),
-                    card: event.payload["card"].as_u64().map(|v| v as u8),
-                    visible_to: event.payload["visible_to"].as_str().and_then(|s| Uuid::parse_str(s).ok()).unwrap(),
-                })
-            }
-            "card_discarded" => {
-                Some(ServerMessage::CardDiscarded {
-                    player_id: event.payload["player_id"].as_str().and_then(|s| Uuid::parse_str(s).ok()).unwrap(),
-                    discarded_card: event.payload["discarded_card"].as_u64().unwrap() as u8,
-                    kept_card: event.payload["kept_card"].as_u64().unwrap() as u8,
-                })
-            }
-            "kobayakawa_replaced" => {
-                Some(ServerMessage::KobayakawaReplaced {
-                    old_kobayakawa: event.payload["old_kobayakawa"].as_u64().map(|v| v as u8),
-                    new_kobayakawa: event.payload["new_kobayakawa"].as_u64().unwrap() as u8,
-                })
-            }
-            "bet_submitted" => {
-                Some(ServerMessage::BetSubmitted {
-                    player_id: event.payload["player_id"].as_str().and_then(|s| Uuid::parse_str(s).ok()).unwrap(),
-                    decision: match event.payload["decision"].as_str().unwrap_or("pass") {
-                        "fight" => BetDecision::Fight,
-                        _ => BetDecision::Pass,
-                    },
-                })
-            }
-            "all_bets_submitted" => {
-                Some(ServerMessage::AllBetsSubmitted)
-            }
-            "cards_revealed" => {
-                Some(ServerMessage::CardsRevealed {
-                    revealed: event.payload["revealed"].as_array().unwrap_or(&vec![]).clone(),
-                })
-            }
-            "round_resolved" => {
-                Some(ServerMessage::RoundResolved {
-                    winner: event.payload["winner"].as_str().and_then(|s| Uuid::parse_str(s).ok()),
-                    details: event.payload.clone(),
-                })
-            }
-            "game_finished" => {
-                Some(ServerMessage::GameFinished {
-                    winner: event.payload["winner"].as_str().and_then(|s| Uuid::parse_str(s).ok()),
-                    final_scores: event.payload["final_scores"].as_array().unwrap_or(&vec![]).clone(),
-                })
-            }
+            "room_updated" => Some(ServerMessage::RoomUpdated {
+                room: event.payload.clone(),
+            }),
+            "player_joined" => Some(ServerMessage::PlayerJoined {
+                player: event.payload.clone(),
+            }),
+            "player_left" => Some(ServerMessage::PlayerLeft {
+                player_id: event.payload["player_id"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .unwrap(),
+                new_host: event.payload["new_host"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok()),
+            }),
+            "game_started" => Some(ServerMessage::GameStarted {
+                game_id: event.game_id,
+            }),
+            "phase_changed" => Some(ServerMessage::PhaseChanged {
+                phase: event.phase,
+                round: event.round,
+            }),
+            "turn_changed" => Some(ServerMessage::TurnChanged {
+                current_actor: event.payload["current_actor"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok()),
+                player_id: event.payload["player_id"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok()),
+            }),
+            "card_drawn" => Some(ServerMessage::CardDrawn {
+                player_id: event.payload["player_id"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .unwrap(),
+                card: event.payload["card"].as_u64().map(|v| v as u8),
+                visible_to: event.payload["visible_to"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .unwrap(),
+            }),
+            "card_discarded" => Some(ServerMessage::CardDiscarded {
+                player_id: event.payload["player_id"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .unwrap(),
+                discarded_card: event.payload["discarded_card"].as_u64().unwrap() as u8,
+                kept_card: event.payload["kept_card"].as_u64().unwrap() as u8,
+            }),
+            "kobayakawa_replaced" => Some(ServerMessage::KobayakawaReplaced {
+                old_kobayakawa: event.payload["old_kobayakawa"].as_u64().map(|v| v as u8),
+                new_kobayakawa: event.payload["new_kobayakawa"].as_u64().unwrap() as u8,
+            }),
+            "bet_submitted" => Some(ServerMessage::BetSubmitted {
+                player_id: event.payload["player_id"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .unwrap(),
+                decision: match event.payload["decision"].as_str().unwrap_or("pass") {
+                    "fight" => BetDecision::Fight,
+                    _ => BetDecision::Pass,
+                },
+            }),
+            "all_bets_submitted" => Some(ServerMessage::AllBetsSubmitted),
+            "cards_revealed" => Some(ServerMessage::CardsRevealed {
+                revealed: event.payload["revealed"]
+                    .as_array()
+                    .unwrap_or(&vec![])
+                    .clone(),
+            }),
+            "round_resolved" => Some(ServerMessage::RoundResolved {
+                winner: event.payload["winner"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok()),
+                details: event.payload.clone(),
+            }),
+            "game_finished" => Some(ServerMessage::GameFinished {
+                winner: event.payload["winner"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok()),
+                final_scores: event.payload["final_scores"]
+                    .as_array()
+                    .unwrap_or(&vec![])
+                    .clone(),
+            }),
             _ => None,
         }
     }

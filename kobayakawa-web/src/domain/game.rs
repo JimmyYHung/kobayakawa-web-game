@@ -72,7 +72,11 @@ impl Game {
 
     pub fn next_seat(&self, seat: u8) -> u8 {
         let max_seat = self.players.len() as u8;
-        if seat >= max_seat { 1 } else { seat + 1 }
+        if seat >= max_seat {
+            1
+        } else {
+            seat + 1
+        }
     }
 
     pub fn player_count(&self) -> usize {
@@ -84,11 +88,19 @@ impl Game {
     }
 
     pub fn bet_cost(&self) -> u8 {
-        if self.is_round_7() { 2 } else { 1 }
+        if self.is_round_7() {
+            2
+        } else {
+            1
+        }
     }
 
     pub fn round_reward(&self) -> u8 {
-        if self.is_round_7() { 2 } else { 1 }
+        if self.is_round_7() {
+            2
+        } else {
+            1
+        }
     }
 
     pub fn acting_players(&self) -> Vec<&Player> {

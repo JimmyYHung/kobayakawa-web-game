@@ -1,6 +1,6 @@
+use futures::{SinkExt, StreamExt};
 use kobayakawa_web::ws::hub::WsHub;
 use kobayakawa_web::ws::message::ServerMessage;
-use futures::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -42,7 +42,8 @@ async fn test_ws_hub_send_to_player() {
         rooms.entry(room_id).or_default().insert(player2, tx2);
     }
 
-    hub.send_to_player(room_id, player1, ServerMessage::Pong).await;
+    hub.send_to_player(room_id, player1, ServerMessage::Pong)
+        .await;
 
     assert!(rx1.try_recv().is_ok());
     assert!(rx2.try_recv().is_err());
@@ -67,7 +68,8 @@ async fn test_ws_hub_broadcast_except() {
         rooms.entry(room_id).or_default().insert(player3, tx3);
     }
 
-    hub.broadcast_to_room_except(room_id, player2, ServerMessage::Pong).await;
+    hub.broadcast_to_room_except(room_id, player2, ServerMessage::Pong)
+        .await;
 
     assert!(rx1.try_recv().is_ok());
     assert!(rx2.try_recv().is_err()); // Excluded

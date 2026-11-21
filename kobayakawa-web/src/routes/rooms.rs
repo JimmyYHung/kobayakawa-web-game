@@ -116,7 +116,9 @@ pub async fn get_room(
     State(room_service): State<RoomService>,
     Path(room_id): Path<Uuid>,
 ) -> ApiResult<Json<RoomResponse>> {
-    let room = room_service.get_room(room_id).await?
+    let room = room_service
+        .get_room(room_id)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Room not found".to_string()))?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
@@ -130,7 +132,9 @@ pub async fn get_room_by_code(
     State(room_service): State<RoomService>,
     Path(code): Path<String>,
 ) -> ApiResult<Json<RoomResponse>> {
-    let room = room_service.get_room_by_code(&code).await?
+    let room = room_service
+        .get_room_by_code(&code)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Room not found".to_string()))?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
@@ -145,12 +149,13 @@ pub async fn join_room(
     Path(room_id): Path<Uuid>,
     Json(req): Json<JoinRoomRequest>,
 ) -> ApiResult<Json<JoinRoomResponse>> {
-    let room = room_service.get_room(room_id).await?
+    let room = room_service
+        .get_room(room_id)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Room not found".to_string()))?;
 
-    let (room, player_id, seat, token) = room_service
-        .join_room(&room.code, req.player_name)
-        .await?;
+    let (room, player_id, seat, token) =
+        room_service.join_room(&room.code, req.player_name).await?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
     let mut room_resp: RoomResponse = room.into();
@@ -184,7 +189,9 @@ pub async fn set_ready(
     axum::Extension(player_id): axum::Extension<Uuid>,
     Json(req): Json<SetReadyRequest>,
 ) -> ApiResult<Json<Value>> {
-    room_service.set_ready(room_id, player_id, req.ready).await?;
+    room_service
+        .set_ready(room_id, player_id, req.ready)
+        .await?;
 
     Ok(Json(serde_json::json!({"ok": true})))
 }
@@ -207,7 +214,9 @@ pub async fn update_settings(
     axum::Extension(player_id): axum::Extension<Uuid>,
     Json(req): Json<UpdateSettingsRequest>,
 ) -> ApiResult<Json<RoomResponse>> {
-    let room = room_service.update_settings(room_id, player_id, req.settings).await?;
+    let room = room_service
+        .update_settings(room_id, player_id, req.settings)
+        .await?;
     let player_count = room_service.repository.count_players(room.id).await?;
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
@@ -238,9 +247,7 @@ pub async fn join_room_by_code(
     Path(code): Path<String>,
     Json(req): Json<JoinRoomRequest>,
 ) -> ApiResult<Json<JoinRoomResponse>> {
-    let (room, player_id, seat, token) = room_service
-        .join_room(&code, req.player_name)
-        .await?;
+    let (room, player_id, seat, token) = room_service.join_room(&code, req.player_name).await?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
     let mut room_resp: RoomResponse = room.into();

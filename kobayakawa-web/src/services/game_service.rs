@@ -8,12 +8,12 @@ use crate::domain::rules::Rules;
 use crate::repositories::game_repository::GameRepository;
 use crate::repositories::room_repository::RoomRepository;
 use crate::services::persistence::PersistenceService;
-use thiserror::Error;
 use chrono::Utc;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use thiserror::Error;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -147,16 +147,22 @@ impl GameService {
     }
 
     pub async fn create_game(&self, room_id: Uuid) -> Result<Game, GameServiceError> {
-        let room = self.room_repo.get(room_id).await?
+        let room = self
+            .room_repo
+            .get(room_id)
+            .await?
             .ok_or(GameServiceError::RoomNotFound)?;
 
         let players = self.persistence.get_players(room_id).await?;
-        let domain_players: Vec<Player> = players.into_iter().map(|p| {
-            let mut player = Player::new(p.id, p.seat, p.name);
-            player.is_ready = p.is_ready;
-            player.controller = p.controller;
-            player
-        }).collect();
+        let domain_players: Vec<Player> = players
+            .into_iter()
+            .map(|p| {
+                let mut player = Player::new(p.id, p.seat, p.name);
+                player.is_ready = p.is_ready;
+                player.controller = p.controller;
+                player
+            })
+            .collect();
 
         let mut game = Game::new(room_id, domain_players);
 
@@ -213,15 +219,14 @@ impl GameService {
     }
 
     fn is_ai(&self, game: &Game, player_id: Uuid) -> bool {
-        game.get_player(player_id).map(|p| p.controller.is_ai()).unwrap_or(false)
+        game.get_player(player_id)
+            .map(|p| p.controller.is_ai())
+            .unwrap_or(false)
     }
 
     /// Run one AI turn synchronously if the current actor/bettor is an AI.
     /// Handles both Action-phase moves and Betting-phase decisions.
-    pub async fn auto_act_if_ai(
-        &self,
-        game_id: Uuid,
-    ) -> Result<Vec<GameEvent>, GameServiceError> {
+    pub async fn auto_act_if_ai(&self, game_id: Uuid) -> Result<Vec<GameEvent>, GameServiceError> {
         let mut game = match self.game_repo.get(game_id).await? {
             Some(g) => g,
             None => return Ok(vec![]),
@@ -248,7 +253,8 @@ impl GameService {
         }
 
         // FlowState: AI_THINKING -> AI_ACTING.
-        self.set_flow_state(&mut game, FlowState::AiThinking).await?;
+        self.set_flow_state(&mut game, FlowState::AiThinking)
+            .await?;
 
         let self_player = game.get_player(actor_id).unwrap();
         let snapshot = self.build_snapshot(&game, actor_id);
@@ -256,8 +262,13 @@ impl GameService {
         let events = if is_action_phase {
             let legal = self.legal_actions(&game, actor_id);
             let chosen = self.ai_strategy.choose_action(&snapshot, &legal);
-            crate::ai_debug!("strategy={} actor={} legal={:?} chosen={:?}",
-                self.ai_strategy.name(), actor_id, legal, chosen);
+            crate::ai_debug!(
+                "strategy={} actor={} legal={:?} chosen={:?}",
+                self.ai_strategy.name(),
+                actor_id,
+                legal,
+                chosen
+            );
             let action = match chosen {
                 LegalAction::DrawAndDiscardFirst => Action::draw_first_step(),
                 LegalAction::DrawAndDiscardKeepHand => Action::draw_second_step(Keep::Hand),
@@ -269,8 +280,13 @@ impl GameService {
         } else {
             let legal = self.legal_bets(&game, actor_id);
             let chosen = self.ai_strategy.choose_bet(&snapshot, &legal);
-            crate::ai_debug!("strategy={} actor={} legal={:?} chosen={:?}",
-                self.ai_strategy.name(), actor_id, legal, chosen);
+            crate::ai_debug!(
+                "strategy={} actor={} legal={:?} chosen={:?}",
+                self.ai_strategy.name(),
+                actor_id,
+                legal,
+                chosen
+            );
             self.set_flow_state(&mut game, FlowState::AiActing).await?;
             Rules::process_bet(&mut game, actor_id, chosen)?
         };
@@ -282,15 +298,21 @@ impl GameService {
 
         // If the next actor/bettor is still an AI, schedule it so multiple AIs
         // act in sequence with a visible delay between each.
-        let next_actor = if is_action_phase { game.current_actor } else { game.current_bettor };
+        let next_actor = if is_action_phase {
+            game.current_actor
+        } else {
+            game.current_bettor
+        };
         if let Some(next) = next_actor {
             if self.is_ai(&game, next) {
                 self.schedule_ai_turn(game.id);
             } else {
-                self.set_flow_state(&mut game, FlowState::PlayerTurn).await?;
+                self.set_flow_state(&mut game, FlowState::PlayerTurn)
+                    .await?;
             }
         } else {
-            self.set_flow_state(&mut game, FlowState::PlayerTurn).await?;
+            self.set_flow_state(&mut game, FlowState::PlayerTurn)
+                .await?;
         }
 
         Ok(events)
@@ -304,7 +326,10 @@ impl GameService {
         player_id: Uuid,
         action: Action,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
-        let mut game = self.game_repo.get(game_id).await?
+        let mut game = self
+            .game_repo
+            .get(game_id)
+            .await?
             .ok_or(GameServiceError::NotFound)?;
 
         if game.get_player(player_id).is_none() {
@@ -329,7 +354,10 @@ impl GameService {
         player_id: Uuid,
         decision: BetDecision,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
-        let mut game = self.game_repo.get(game_id).await?
+        let mut game = self
+            .game_repo
+            .get(game_id)
+            .await?
             .ok_or(GameServiceError::NotFound)?;
 
         if game.get_player(player_id).is_none() {
@@ -351,15 +379,24 @@ impl GameService {
     /// its turn; otherwise reset flow state to PlayerTurn.
     async fn post_action_handoff(&self, game: &Game) -> Result<(), GameServiceError> {
         let next_is_ai = match game.phase {
-            Phase::Action => game.current_actor.map(|id| self.is_ai(game, id)).unwrap_or(false),
-            Phase::Betting => game.current_bettor.map(|id| self.is_ai(game, id)).unwrap_or(false),
+            Phase::Action => game
+                .current_actor
+                .map(|id| self.is_ai(game, id))
+                .unwrap_or(false),
+            Phase::Betting => game
+                .current_bettor
+                .map(|id| self.is_ai(game, id))
+                .unwrap_or(false),
             _ => false,
         };
         if next_is_ai {
             self.schedule_ai_turn(game.id);
         } else {
             // Reload to mutate (we only have &game here).
-            let mut g = self.game_repo.get(game.id).await?
+            let mut g = self
+                .game_repo
+                .get(game.id)
+                .await?
                 .ok_or(GameServiceError::NotFound)?;
             self.set_flow_state(&mut g, FlowState::PlayerTurn).await?;
         }
@@ -367,7 +404,10 @@ impl GameService {
     }
 
     pub async fn resolve_round(&self, game_id: Uuid) -> Result<Vec<GameEvent>, GameServiceError> {
-        let mut game = self.game_repo.get(game_id).await?
+        let mut game = self
+            .game_repo
+            .get(game_id)
+            .await?
             .ok_or(GameServiceError::NotFound)?;
 
         // Cancel any pending AI before round resolution.
@@ -398,7 +438,10 @@ impl GameService {
         game_id: Uuid,
         player_id: Uuid,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
-        let mut game = self.game_repo.get(game_id).await?
+        let mut game = self
+            .game_repo
+            .get(game_id)
+            .await?
             .ok_or(GameServiceError::NotFound)?;
 
         if game.get_player(player_id).is_none() {
@@ -420,7 +463,10 @@ impl GameService {
         game_id: Uuid,
         player_id: Uuid,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
-        let mut game = self.game_repo.get(game_id).await?
+        let mut game = self
+            .game_repo
+            .get(game_id)
+            .await?
             .ok_or(GameServiceError::NotFound)?;
 
         if game.get_player(player_id).is_none() {
@@ -445,10 +491,14 @@ impl GameService {
         player_id: Uuid,
         controller: PlayerController,
     ) -> Result<(), GameServiceError> {
-        let mut game = self.game_repo.get(game_id).await?
+        let mut game = self
+            .game_repo
+            .get(game_id)
+            .await?
             .ok_or(GameServiceError::NotFound)?;
 
-        let player = game.get_player_mut(player_id)
+        let player = game
+            .get_player_mut(player_id)
             .ok_or(GameServiceError::PlayerNotInGame)?;
         player.controller = controller;
 
@@ -470,8 +520,15 @@ impl GameService {
         Ok(())
     }
 
-    pub async fn get_visible_state(&self, game_id: Uuid, player_id: Uuid) -> Result<Option<serde_json::Value>, GameServiceError> {
-        let game = self.game_repo.get(game_id).await?
+    pub async fn get_visible_state(
+        &self,
+        game_id: Uuid,
+        player_id: Uuid,
+    ) -> Result<Option<serde_json::Value>, GameServiceError> {
+        let game = self
+            .game_repo
+            .get(game_id)
+            .await?
             .ok_or(GameServiceError::NotFound)?;
 
         if game.get_player(player_id).is_none() {
@@ -483,44 +540,50 @@ impl GameService {
     }
 
     fn build_visible_state(&self, game: &Game, player_id: Uuid) -> serde_json::Value {
+        let players: Vec<serde_json::Value> = game
+            .players
+            .iter()
+            .map(|p| {
+                let mut obj = serde_json::json!({
+                    "id": p.id,
+                    "seat": p.seat,
+                    "name": p.name,
+                    "connected": p.connected,
+                    "coins": p.coins,
+                    "has_acted": p.has_acted,
+                    "discarded": p.discarded.iter().map(|c| c.value()).collect::<Vec<_>>(),
+                    "rounds_won": p.rounds_won,
+                    "is_ready": p.is_ready,
+                    "controller": match p.controller {
+                        PlayerController::Human => "human",
+                        PlayerController::Ai { .. } => "ai",
+                    },
+                });
 
-        let players: Vec<serde_json::Value> = game.players.iter().map(|p| {
-            let mut obj = serde_json::json!({
-                "id": p.id,
-                "seat": p.seat,
-                "name": p.name,
-                "connected": p.connected,
-                "coins": p.coins,
-                "has_acted": p.has_acted,
-                "discarded": p.discarded.iter().map(|c| c.value()).collect::<Vec<_>>(),
-                "rounds_won": p.rounds_won,
-                "is_ready": p.is_ready,
-                "controller": match p.controller {
-                    PlayerController::Human => "human",
-                    PlayerController::Ai { .. } => "ai",
-                },
-            });
+                // Only show hand to owner
+                if p.id == player_id {
+                    obj["hand"] = serde_json::json!(p.hand.map(|c| c.value()));
+                    obj["pending_draw"] = serde_json::json!(p.pending_draw.map(|c| c.value()));
+                } else {
+                    obj["hand"] = serde_json::json!(null);
+                    obj["pending_draw"] = serde_json::json!(null);
+                }
 
-            // Only show hand to owner
-            if p.id == player_id {
-                obj["hand"] = serde_json::json!(p.hand.map(|c| c.value()));
-                obj["pending_draw"] = serde_json::json!(p.pending_draw.map(|c| c.value()));
-            } else {
-                obj["hand"] = serde_json::json!(null);
-                obj["pending_draw"] = serde_json::json!(null);
-            }
+                // Show bet only after betting phase or if it's the player's own bet
+                let show_bet = game.phase == Phase::Reveal
+                    || game.phase == Phase::Resolution
+                    || game.phase == Phase::RoundEnd
+                    || game.phase == Phase::Finished
+                    || p.id == player_id;
+                obj["bet"] = if show_bet {
+                    serde_json::json!(p.bet)
+                } else {
+                    serde_json::json!(null)
+                };
 
-            // Show bet only after betting phase or if it's the player's own bet
-            if game.phase == Phase::Reveal || game.phase == Phase::Resolution || game.phase == Phase::RoundEnd || game.phase == Phase::Finished {
-                obj["bet"] = serde_json::json!(p.bet);
-            } else if p.id == player_id {
-                obj["bet"] = serde_json::json!(p.bet);
-            } else {
-                obj["bet"] = serde_json::json!(null);
-            }
-
-            obj
-        }).collect();
+                obj
+            })
+            .collect();
 
         serde_json::json!({
             "game_id": game.id,
@@ -545,8 +608,15 @@ impl GameService {
         })
     }
 
-    pub async fn get_events(&self, game_id: Uuid, player_id: Uuid) -> Result<Vec<GameEvent>, GameServiceError> {
-        let game = self.game_repo.get(game_id).await?
+    pub async fn get_events(
+        &self,
+        game_id: Uuid,
+        player_id: Uuid,
+    ) -> Result<Vec<GameEvent>, GameServiceError> {
+        let game = self
+            .game_repo
+            .get(game_id)
+            .await?
             .ok_or(GameServiceError::NotFound)?;
 
         if game.get_player(player_id).is_none() {
@@ -558,7 +628,11 @@ impl GameService {
 
     // ---- private helpers -------------------------------------------------
 
-    async fn set_flow_state(&self, game: &mut Game, state: FlowState) -> Result<(), GameServiceError> {
+    async fn set_flow_state(
+        &self,
+        game: &mut Game,
+        state: FlowState,
+    ) -> Result<(), GameServiceError> {
         game.flow_state = state;
         game.updated_at = Utc::now();
         self.persistence.save_game(game).await?;
@@ -567,7 +641,9 @@ impl GameService {
 
     fn build_snapshot(&self, game: &Game, actor_id: Uuid) -> GameStateSnapshot {
         let self_player = game.get_player(actor_id).unwrap();
-        let bets: Vec<(Uuid, BetDecision)> = game.players.iter()
+        let bets: Vec<(Uuid, BetDecision)> = game
+            .players
+            .iter()
             .filter_map(|p| p.bet.map(|b| (p.id, b)))
             .collect();
         ai::GameStateSnapshot {
@@ -584,15 +660,23 @@ impl GameService {
             self_pending_draw: self_player.pending_draw.map(|c| c.value() as i32),
             self_bet: self_player.bet,
             self_coins: self_player.coins,
-            players: game.players.iter().map(|p| ai::AiPlayerView {
-                id: p.id,
-                seat: p.seat,
-                coins: p.coins,
-                has_acted: p.has_acted,
-                bet: p.bet,
-                is_ai: p.controller.is_ai(),
-                hand_visible: if p.id == actor_id { p.hand.map(|c| c.value() as i32) } else { None },
-            }).collect(),
+            players: game
+                .players
+                .iter()
+                .map(|p| ai::AiPlayerView {
+                    id: p.id,
+                    seat: p.seat,
+                    coins: p.coins,
+                    has_acted: p.has_acted,
+                    bet: p.bet,
+                    is_ai: p.controller.is_ai(),
+                    hand_visible: if p.id == actor_id {
+                        p.hand.map(|c| c.value() as i32)
+                    } else {
+                        None
+                    },
+                })
+                .collect(),
         }
     }
 
@@ -668,7 +752,13 @@ mod tests {
             self_coins: 4,
             players: vec![],
         };
-        let d = s.choose_action(&snap, &[ai::LegalAction::DrawAndDiscardKeepHand, ai::LegalAction::DrawAndDiscardKeepDrawn]);
+        let d = s.choose_action(
+            &snap,
+            &[
+                ai::LegalAction::DrawAndDiscardKeepHand,
+                ai::LegalAction::DrawAndDiscardKeepDrawn,
+            ],
+        );
         assert!(matches!(d, ai::LegalAction::DrawAndDiscardKeepDrawn));
     }
 

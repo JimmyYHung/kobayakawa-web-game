@@ -5,8 +5,8 @@ use crate::domain::event::GameEvent;
 use crate::domain::game::Game;
 use crate::domain::phase::Phase;
 use crate::domain::player::BetDecision;
-use rand::Rng;
 use rand::seq::SliceRandom;
+use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha20Rng;
 use serde_json::json;
@@ -140,10 +140,17 @@ impl Rules {
     }
 
     /// Process an action during the Action phase
-    pub fn process_action(game: &mut Game, player_id: Uuid, action: Action) -> RulesResult<Vec<GameEvent>> {
+    pub fn process_action(
+        game: &mut Game,
+        player_id: Uuid,
+        action: Action,
+    ) -> RulesResult<Vec<GameEvent>> {
         // Validate phase
         if game.phase != Phase::Action {
-            return Err(RulesError::InvalidPhase { expected: Phase::Action, actual: game.phase });
+            return Err(RulesError::InvalidPhase {
+                expected: Phase::Action,
+                actual: game.phase,
+            });
         }
 
         // Validate turn
@@ -155,10 +162,13 @@ impl Rules {
         }
 
         // Check if player already acted (unless resolving pending draw)
-        let has_acted = game.players.iter().find(|p| p.id == player_id)
+        let has_acted = game
+            .players
+            .iter()
+            .find(|p| p.id == player_id)
             .map(|p| p.has_acted)
             .unwrap_or(false);
-        
+
         if has_acted && !matches!(action, Action::DrawAndDiscard { keep: Some(_) }) {
             return Err(RulesError::AlreadyActed);
         }
@@ -172,9 +182,7 @@ impl Rules {
                 // Second step: choose which card to keep
                 Self::resolve_draw_step(game, player_id, keep)
             }
-            Action::ReplaceKobayakawa => {
-                Self::replace_kobayakawa_step(game, player_id)
-            }
+            Action::ReplaceKobayakawa => Self::replace_kobayakawa_step(game, player_id),
         }
     }
 
@@ -192,12 +200,14 @@ impl Rules {
         let game_id = game.id;
         let game_round = game.round;
         let current_actor = game.current_actor;
-        
+
         let drawn_card = game.deck.pop().unwrap();
-        
-        let player = game.get_player_mut(player_id).ok_or(RulesError::PlayerNotFound)?;
+
+        let player = game
+            .get_player_mut(player_id)
+            .ok_or(RulesError::PlayerNotFound)?;
         player.pending_draw = Some(drawn_card);
-        
+
         let player_id_clone = player.id;
         let drawn_card_value = drawn_card.value();
 
@@ -221,13 +231,22 @@ impl Rules {
         Ok(events)
     }
 
-    fn resolve_draw_step(game: &mut Game, player_id: Uuid, keep: Keep) -> RulesResult<Vec<GameEvent>> {
+    fn resolve_draw_step(
+        game: &mut Game,
+        player_id: Uuid,
+        keep: Keep,
+    ) -> RulesResult<Vec<GameEvent>> {
         // Extract values before mutable borrow
         let game_id = game.id;
         let game_round = game.round;
-        
-        let player = game.get_player_mut(player_id).ok_or(RulesError::PlayerNotFound)?;
-        let drawn_card = player.pending_draw.take().ok_or(RulesError::PendingDrawNotResolved)?;
+
+        let player = game
+            .get_player_mut(player_id)
+            .ok_or(RulesError::PlayerNotFound)?;
+        let drawn_card = player
+            .pending_draw
+            .take()
+            .ok_or(RulesError::PendingDrawNotResolved)?;
 
         let (kept_card, discarded_card) = match keep {
             Keep::Hand => {
@@ -248,15 +267,13 @@ impl Rules {
         let discarded_card_value = discarded_card.value();
         let player_id_clone = player.id;
 
-        let mut events = vec![
-            GameEvent::new(
-                game_id,
-                game_round,
-                Phase::Action,
-                event_types::CARD_DISCARDED.to_string(),
-                json!({"player_id": player_id_clone, "discarded_card": discarded_card_value, "kept_card": kept_card_value}),
-            ),
-        ];
+        let mut events = vec![GameEvent::new(
+            game_id,
+            game_round,
+            Phase::Action,
+            event_types::CARD_DISCARDED.to_string(),
+            json!({"player_id": player_id_clone, "discarded_card": discarded_card_value, "kept_card": kept_card_value}),
+        )];
 
         // Move to next player
         Self::advance_to_next_actor(game, &mut events)?;
@@ -268,7 +285,7 @@ impl Rules {
         // Extract values before mutable borrow
         let game_id = game.id;
         let game_round = game.round;
-        
+
         // Ensure deck has cards (check before getting player mut)
         if game.deck.is_empty() {
             Self::reshuffle_discards(game)?;
@@ -277,17 +294,19 @@ impl Rules {
         if game.deck.is_empty() {
             return Err(RulesError::NoCardsForKobayakawa);
         }
-        
+
         // Get the cards we need before getting player mut
         let old_kobayakawa = game.kobayakawa;
         let new_kobayakawa = game.deck.pop().unwrap();
-        
+
         // Get player and mark as acted
         {
-            let player = game.get_player_mut(player_id).ok_or(RulesError::PlayerNotFound)?;
+            let player = game
+                .get_player_mut(player_id)
+                .ok_or(RulesError::PlayerNotFound)?;
             player.has_acted = true;
         }
-        
+
         // Now mutate game fields (player borrow dropped)
         if let Some(old) = old_kobayakawa {
             game.discard_pile.push(old);
@@ -297,15 +316,13 @@ impl Rules {
         let old_kobayakawa_value = old_kobayakawa.map(|c| c.value());
         let new_kobayakawa_value = new_kobayakawa.value();
 
-        let mut events = vec![
-            GameEvent::new(
-                game_id,
-                game_round,
-                Phase::Action,
-                event_types::KOBAYAKAWA_REPLACED.to_string(),
-                json!({"old_kobayakawa": old_kobayakawa_value, "new_kobayakawa": new_kobayakawa_value}),
-            ),
-        ];
+        let mut events = vec![GameEvent::new(
+            game_id,
+            game_round,
+            Phase::Action,
+            event_types::KOBAYAKAWA_REPLACED.to_string(),
+            json!({"old_kobayakawa": old_kobayakawa_value, "new_kobayakawa": new_kobayakawa_value}),
+        )];
 
         // Move to next player
         Self::advance_to_next_actor(game, &mut events)?;
@@ -381,9 +398,16 @@ impl Rules {
     }
 
     /// Process a bet decision during the Betting phase
-    pub fn process_bet(game: &mut Game, player_id: Uuid, decision: BetDecision) -> RulesResult<Vec<GameEvent>> {
+    pub fn process_bet(
+        game: &mut Game,
+        player_id: Uuid,
+        decision: BetDecision,
+    ) -> RulesResult<Vec<GameEvent>> {
         if game.phase != Phase::Betting {
-            return Err(RulesError::InvalidPhase { expected: Phase::Betting, actual: game.phase });
+            return Err(RulesError::InvalidPhase {
+                expected: Phase::Betting,
+                actual: game.phase,
+            });
         }
 
         let cost = game.bet_cost();
@@ -392,15 +416,24 @@ impl Rules {
         // Handle bet with scoped borrows
         let mut actual_cost = 0;
         {
-            let player = game.get_player_mut(player_id).ok_or(RulesError::PlayerNotFound)?;
+            let player = game
+                .get_player_mut(player_id)
+                .ok_or(RulesError::PlayerNotFound)?;
 
             match decision {
                 BetDecision::Fight => {
                     if player.coins < cost && !(is_round_7 && player.coins == 1 && cost == 2) {
-                        return Err(RulesError::InsufficientCoins { needed: cost, have: player.coins });
+                        return Err(RulesError::InsufficientCoins {
+                            needed: cost,
+                            have: player.coins,
+                        });
                     }
                     // Handle round 7 with only 1 coin
-                    actual_cost = if is_round_7 && player.coins == 1 { 1 } else { cost };
+                    actual_cost = if is_round_7 && player.coins == 1 {
+                        1
+                    } else {
+                        cost
+                    };
                     player.coins -= actual_cost;
                     player.bet = Some(BetDecision::Fight);
                 }
@@ -409,31 +442,33 @@ impl Rules {
                 }
             }
         }
-        
+
         // Now we can mutate game fields
         if let BetDecision::Fight = decision {
             game.round_bets += actual_cost;
         }
 
-        let events = vec![
-            GameEvent::new(
-                game.id,
-                game.round,
-                Phase::Betting,
-                event_types::BET_SUBMITTED.to_string(),
-                json!({"player_id": player_id, "decision": decision}),
-            ),
-        ];
+        let events = vec![GameEvent::new(
+            game.id,
+            game.round,
+            Phase::Betting,
+            event_types::BET_SUBMITTED.to_string(),
+            json!({"player_id": player_id, "decision": decision}),
+        )];
 
         // Check if all players have bet
         if game.players.iter().all(|p| p.bet.is_some()) {
-            return Ok([events, vec![GameEvent::new(
-                game.id,
-                game.round,
-                Phase::Betting,
-                event_types::ALL_BETS_SUBMITTED.to_string(),
-                json!({}),
-            )]].concat());
+            return Ok([
+                events,
+                vec![GameEvent::new(
+                    game.id,
+                    game.round,
+                    Phase::Betting,
+                    event_types::ALL_BETS_SUBMITTED.to_string(),
+                    json!({}),
+                )],
+            ]
+            .concat());
         }
 
         Ok(events)
@@ -441,8 +476,14 @@ impl Rules {
 
     /// Resolve the round: reveal cards, determine winner, distribute coins
     pub fn resolve_round(game: &mut Game) -> RulesResult<Vec<GameEvent>> {
-        if game.phase != Phase::Betting && game.phase != Phase::Reveal && game.phase != Phase::Resolution {
-            return Err(RulesError::InvalidPhase { expected: Phase::Resolution, actual: game.phase });
+        if game.phase != Phase::Betting
+            && game.phase != Phase::Reveal
+            && game.phase != Phase::Resolution
+        {
+            return Err(RulesError::InvalidPhase {
+                expected: Phase::Resolution,
+                actual: game.phase,
+            });
         }
 
         let mut events = Vec::new();
@@ -458,13 +499,17 @@ impl Rules {
         ));
 
         // Get fighting player IDs (not references to avoid borrow issues)
-        let fighting_player_ids: Vec<Uuid> = game.players.iter()
+        let fighting_player_ids: Vec<Uuid> = game
+            .players
+            .iter()
             .filter(|p| p.bet == Some(BetDecision::Fight))
             .map(|p| p.id)
             .collect();
 
         // Reveal cards - need to get hand values first
-        let revealed_cards: Vec<_> = game.players.iter()
+        let revealed_cards: Vec<_> = game
+            .players
+            .iter()
             .filter(|p| p.bet == Some(BetDecision::Fight))
             .map(|p| (p.id, p.seat, p.hand.unwrap().value()))
             .collect();
@@ -553,9 +598,7 @@ impl Rules {
         }
 
         // Sort by effective value descending, then by seat order (earlier seat wins ties)
-        effective_values.sort_by(|a, b| {
-            b.3.cmp(&a.3).then_with(|| a.1.cmp(&b.1))
-        });
+        effective_values.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.1.cmp(&b.1)));
 
         let winner_id = effective_values[0].0;
         let winner_seat = effective_values[0].1;
@@ -597,7 +640,11 @@ impl Rules {
         Ok(Some(winner_id))
     }
 
-    fn end_round(game: &mut Game, winner_id: Option<Uuid>, events: &mut Vec<GameEvent>) -> RulesResult<()> {
+    fn end_round(
+        game: &mut Game,
+        winner_id: Option<Uuid>,
+        events: &mut Vec<GameEvent>,
+    ) -> RulesResult<()> {
         // Collect all cards back to discard pile
         for player in &mut game.players {
             if let Some(hand) = player.hand.take() {
@@ -633,13 +680,13 @@ impl Rules {
         } else {
             // Start next round
             game.round += 1;
-            
+
             // Adjust pot for round 7 if needed
             if game.round == 7 && game.pot != 2 {
                 // Record the adjustment (in real implementation, use room settings)
                 game.pot = 2;
             }
-            
+
             // Setup next round
             let setup_events = Self::setup_game(game, None);
             events.extend(setup_events);
@@ -655,7 +702,9 @@ impl Rules {
 
         // Find max coins
         let max_coins = game.players.iter().map(|p| p.coins).max().unwrap();
-        let winners: Vec<_> = game.players.iter()
+        let winners: Vec<_> = game
+            .players
+            .iter()
             .filter(|p| p.coins == max_coins)
             .collect();
 
@@ -664,7 +713,8 @@ impl Rules {
         }
 
         // Tiebreaker 1: Won last round
-        let last_round_winners: Vec<_> = winners.iter()
+        let last_round_winners: Vec<_> = winners
+            .iter()
             .filter(|p| Some(p.id) == game.winner)
             .collect();
         if last_round_winners.len() == 1 {
@@ -673,7 +723,8 @@ impl Rules {
 
         // Tiebreaker 2: Most rounds won
         let max_rounds_won = winners.iter().map(|p| p.rounds_won).max().unwrap();
-        let most_wins: Vec<_> = winners.iter()
+        let most_wins: Vec<_> = winners
+            .iter()
             .filter(|p| p.rounds_won == max_rounds_won)
             .collect();
         if most_wins.len() == 1 {
@@ -692,36 +743,42 @@ impl Rules {
     /// Handle action timeout - auto play DrawAndDiscard keeping original hand
     pub fn handle_action_timeout(game: &mut Game, player_id: Uuid) -> RulesResult<Vec<GameEvent>> {
         // First check if player has pending draw (using immutable borrow)
-        let has_pending_draw = game.get_player(player_id)
+        let has_pending_draw = game
+            .get_player(player_id)
             .ok_or(RulesError::PlayerNotFound)?
-            .pending_draw.is_some();
-        
+            .pending_draw
+            .is_some();
+
         // If player has pending draw, auto-resolve keeping hand
         if has_pending_draw {
             return Self::resolve_draw_step(game, player_id, Keep::Hand);
         }
-        
+
         // Otherwise, auto draw and keep hand
         if game.deck.is_empty() {
             Self::reshuffle_discards(game)?;
         }
-        
+
         if game.deck.is_empty() {
             // No cards available, just mark as acted
-            let player = game.get_player_mut(player_id).ok_or(RulesError::PlayerNotFound)?;
+            let player = game
+                .get_player_mut(player_id)
+                .ok_or(RulesError::PlayerNotFound)?;
             player.has_acted = true;
             let mut events = Vec::new();
             Self::advance_to_next_actor(game, &mut events)?;
             return Ok(events);
         }
-        
+
         // Draw a card
         let drawn = game.deck.pop().unwrap();
         {
-            let player = game.get_player_mut(player_id).ok_or(RulesError::PlayerNotFound)?;
+            let player = game
+                .get_player_mut(player_id)
+                .ok_or(RulesError::PlayerNotFound)?;
             player.pending_draw = Some(drawn);
         }
-        
+
         // Immediately resolve keeping hand
         Self::resolve_draw_step(game, player_id, Keep::Hand)
     }
@@ -768,7 +825,7 @@ mod tests {
         assert_eq!(game.deck.len(), 11); // 15 - 3 players - 1 kobayakawa
         assert!(game.starting_player.is_some());
         assert!(game.current_actor.is_some());
-        
+
         for player in &game.players {
             assert!(player.hand.is_some());
             assert_eq!(player.coins, 4);
@@ -779,17 +836,20 @@ mod tests {
     fn test_draw_and_discard_flow() {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
-        
+
         let player_id = game.current_actor.unwrap();
-        
+
         // Step 1: Draw
-        let events = Rules::process_action(&mut game, player_id, Action::draw_first_step()).unwrap();
+        let events =
+            Rules::process_action(&mut game, player_id, Action::draw_first_step()).unwrap();
         let player = game.get_player(player_id).unwrap();
         assert!(player.pending_draw.is_some());
         assert!(!player.has_acted);
-        
+
         // Step 2: Keep hand
-        let events = Rules::process_action(&mut game, player_id, Action::draw_second_step(Keep::Hand)).unwrap();
+        let events =
+            Rules::process_action(&mut game, player_id, Action::draw_second_step(Keep::Hand))
+                .unwrap();
         let player = game.get_player(player_id).unwrap();
         assert!(player.pending_draw.is_none());
         assert!(player.has_acted);
@@ -800,11 +860,12 @@ mod tests {
     fn test_replace_kobayakawa() {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
-        
+
         let old_koba = game.kobayakawa.unwrap();
         let player_id = game.current_actor.unwrap();
-        
-        let events = Rules::process_action(&mut game, player_id, Action::ReplaceKobayakawa).unwrap();
+
+        let events =
+            Rules::process_action(&mut game, player_id, Action::ReplaceKobayakawa).unwrap();
         let player = game.get_player(player_id).unwrap();
         assert!(player.has_acted);
         assert_ne!(game.kobayakawa.unwrap(), old_koba);
@@ -815,16 +876,17 @@ mod tests {
     fn test_bet_fight() {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
-        
+
         // Advance to betting phase by having all players act
         for _ in 0..3 {
             let player_id = game.current_actor.unwrap();
             Rules::process_action(&mut game, player_id, Action::draw_first_step()).unwrap();
-            Rules::process_action(&mut game, player_id, Action::draw_second_step(Keep::Hand)).unwrap();
+            Rules::process_action(&mut game, player_id, Action::draw_second_step(Keep::Hand))
+                .unwrap();
         }
-        
+
         assert_eq!(game.phase, Phase::Betting);
-        
+
         let player_id = game.players[0].id;
         let events = Rules::process_bet(&mut game, player_id, BetDecision::Fight).unwrap();
         let player = game.get_player(player_id).unwrap();
@@ -837,14 +899,15 @@ mod tests {
     fn test_bet_pass() {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
-        
+
         // Advance to betting phase
         for _ in 0..3 {
             let player_id = game.current_actor.unwrap();
             Rules::process_action(&mut game, player_id, Action::draw_first_step()).unwrap();
-            Rules::process_action(&mut game, player_id, Action::draw_second_step(Keep::Hand)).unwrap();
+            Rules::process_action(&mut game, player_id, Action::draw_second_step(Keep::Hand))
+                .unwrap();
         }
-        
+
         let player_id = game.players[0].id;
         let events = Rules::process_bet(&mut game, player_id, BetDecision::Pass).unwrap();
         let player = game.get_player(player_id).unwrap();
@@ -856,29 +919,29 @@ mod tests {
     fn test_resolve_round_winner() {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
-        
+
         // Set up specific hands for testing
         // Player 1: hand=5, Player 2: hand=10, Player 3: hand=3
         // Kobayakawa = 7
         // Player 3 has min hand (3), gets +7 = 10
         // Player 2 has 10, Player 1 has 5
         // Winner: Player 2 or 3 (both 10), earlier seat wins -> Player 2
-        
+
         game.players[0].hand = Some(Card::new(5).unwrap());
         game.players[1].hand = Some(Card::new(10).unwrap());
         game.players[2].hand = Some(Card::new(3).unwrap());
         game.kobayakawa = Some(Card::new(7).unwrap());
         game.phase = Phase::Betting;
-        
+
         // All bet fight
         for player in &mut game.players {
             player.bet = Some(BetDecision::Fight);
             player.coins -= 1;
         }
         game.round_bets = 3;
-        
+
         let events = Rules::resolve_round(&mut game).unwrap();
-        
+
         // Check winner is Player 2 (seat 2)
         assert_eq!(game.winner, Some(game.players[1].id));
         assert_eq!(game.players[1].coins, 4 + 3 + 1 - 1); // 4 - 1 bet + 3 pot + 1 reward = 7
@@ -888,26 +951,26 @@ mod tests {
     fn test_kobayakawa_bonus_to_lowest() {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
-        
+
         // Player 1: 8, Player 2: 5, Player 3: 12, Kobayakawa: 10
         // Min is 5 (Player 2), gets +10 = 15
         // Player 1: 8, Player 3: 12
         // Winner: Player 2 with 15
-        
+
         game.players[0].hand = Some(Card::new(8).unwrap());
         game.players[1].hand = Some(Card::new(5).unwrap());
         game.players[2].hand = Some(Card::new(12).unwrap());
         game.kobayakawa = Some(Card::new(10).unwrap());
         game.phase = Phase::Betting;
-        
+
         for player in &mut game.players {
             player.bet = Some(BetDecision::Fight);
             player.coins -= 1;
         }
         game.round_bets = 3;
-        
+
         let events = Rules::resolve_round(&mut game).unwrap();
-        
+
         assert_eq!(game.winner, Some(game.players[1].id));
     }
 
@@ -916,10 +979,10 @@ mod tests {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
         game.round = 7;
-        
+
         assert_eq!(game.bet_cost(), 2);
         assert_eq!(game.round_reward(), 2);
-        
+
         // Player with 1 coin can still bet in round 7
         game.players[0].coins = 1;
         assert!(game.players[0].can_bet(7));
@@ -930,14 +993,14 @@ mod tests {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
         game.phase = Phase::Betting;
-        
+
         for player in &mut game.players {
             player.bet = Some(BetDecision::Pass);
         }
-        
+
         let pot_before = game.pot;
         let events = Rules::resolve_round(&mut game).unwrap();
-        
+
         assert_eq!(game.winner, None);
         assert_eq!(game.pot, pot_before); // Pot unchanged
     }
@@ -948,15 +1011,15 @@ mod tests {
         Rules::setup_game(&mut game, Some(42));
         game.round = 7;
         game.phase = Phase::Betting;
-        
+
         for player in &mut game.players {
             player.bet = Some(BetDecision::Fight);
             player.coins -= 2;
         }
         game.round_bets = 6;
-        
+
         let events = Rules::resolve_round(&mut game).unwrap();
-        
+
         assert_eq!(game.phase, Phase::Finished);
         assert!(game.final_winner.is_some());
     }
@@ -965,14 +1028,14 @@ mod tests {
     fn test_reshuffle_discards() {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
-        
+
         // Empty the deck
         game.deck.clear();
         game.discard_pile.push(Card::new(1).unwrap());
         game.discard_pile.push(Card::new(2).unwrap());
         game.players[0].discarded.push(Card::new(3).unwrap());
         game.players[1].discarded.push(Card::new(4).unwrap());
-        
+
         let result = Rules::reshuffle_discards(&mut game);
         assert!(result.is_ok());
         assert_eq!(game.deck.len(), 4);
@@ -985,9 +1048,9 @@ mod tests {
     fn test_action_timeout_handling() {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
-        
+
         let player_id = game.current_actor.unwrap();
-        
+
         // Timeout without pending draw
         let events = Rules::handle_action_timeout(&mut game, player_id).unwrap();
         let player = game.get_player(player_id).unwrap();
@@ -998,14 +1061,15 @@ mod tests {
     fn test_bet_timeout_handling() {
         let mut game = create_test_game(3);
         Rules::setup_game(&mut game, Some(42));
-        
+
         // Advance to betting
         for _ in 0..3 {
             let player_id = game.current_actor.unwrap();
             Rules::process_action(&mut game, player_id, Action::draw_first_step()).unwrap();
-            Rules::process_action(&mut game, player_id, Action::draw_second_step(Keep::Hand)).unwrap();
+            Rules::process_action(&mut game, player_id, Action::draw_second_step(Keep::Hand))
+                .unwrap();
         }
-        
+
         let player_id = game.players[0].id;
         let events = Rules::handle_bet_timeout(&mut game, player_id).unwrap();
         let player = game.get_player(player_id).unwrap();

@@ -56,7 +56,9 @@ mod tests {
         let second = Action::draw_second_step(Keep::Hand);
         assert!(second.is_draw_and_discard());
         match second {
-            Action::DrawAndDiscard { keep: Some(Keep::Hand) } => {}
+            Action::DrawAndDiscard {
+                keep: Some(Keep::Hand),
+            } => {}
             _ => panic!("Expected second step with Hand"),
         }
 

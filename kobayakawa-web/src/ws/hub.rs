@@ -29,21 +29,24 @@ impl WsHub {
     /// Register a new WebSocket connection
     pub async fn connect(&self, room_id: Uuid, player_id: Uuid, ws: WebSocket) {
         let (tx, mut rx) = mpsc::unbounded_channel::<ServerMessage>();
-        
+
         // Ensure room broadcast channel exists
         self.ensure_room_broadcast(room_id).await;
-        
+
         // Register sender
         {
             let mut rooms = self.rooms.write().await;
-            rooms.entry(room_id).or_default().insert(player_id, tx.clone());
+            rooms
+                .entry(room_id)
+                .or_default()
+                .insert(player_id, tx.clone());
         }
 
         info!("Player {} connected to room {}", player_id, room_id);
 
         // Split websocket
         let (mut ws_sender, mut ws_receiver) = ws.split();
-        
+
         // Channel for pong messages
         let (tx_pong, mut rx_pong) = mpsc::unbounded_channel::<Message>();
 
@@ -53,7 +56,7 @@ impl WsHub {
                 tokio::select! {
                     Some(msg) = rx.recv() => {
                         if let Ok(json) = serde_json::to_string(&msg) {
-                            if ws_sender.send(Message::Text(json.into())).await.is_err() {
+                            if ws_sender.send(Message::Text(json)).await.is_err() {
                                 break;
                             }
                         }
@@ -75,7 +78,8 @@ impl WsHub {
                 match msg {
                     Ok(Message::Text(text)) => {
                         if let Ok(client_msg) = serde_json::from_str::<ClientMessage>(&text) {
-                            hub.handle_client_message(room_id, player_id, client_msg).await;
+                            hub.handle_client_message(room_id, player_id, client_msg)
+                                .await;
                         } else {
                             warn!("Failed to parse client message: {}", text);
                         }
@@ -109,15 +113,15 @@ impl WsHub {
 
     async fn ensure_room_broadcast(&self, room_id: Uuid) {
         let mut broadcasts = self.room_broadcasts.write().await;
-        if !broadcasts.contains_key(&room_id) {
-            let (tx, _) = broadcast::channel(100);
-            broadcasts.insert(room_id, tx);
-        }
+        broadcasts.entry(room_id).or_insert_with(|| broadcast::channel(100).0);
     }
 
     async fn handle_client_message(&self, room_id: Uuid, player_id: Uuid, msg: ClientMessage) {
-        debug!("Received message from {} in room {}: {:?}", player_id, room_id, msg);
-        
+        debug!(
+            "Received message from {} in room {}: {:?}",
+            player_id, room_id, msg
+        );
+
         // This will be handled by the application layer
         // For now, just echo back as error (not implemented)
         if let Some(sender) = self.get_sender(room_id, player_id).await {
@@ -148,7 +152,7 @@ impl WsHub {
         // Send via direct channels
         let rooms = self.rooms.read().await;
         if let Some(players) = rooms.get(&room_id) {
-            for (_, sender) in players {
+            for sender in players.values() {
                 let _ = sender.send(msg.clone());
             }
         }
@@ -161,7 +165,12 @@ impl WsHub {
     }
 
     /// Broadcast a message to all players in a room except one
-    pub async fn broadcast_to_room_except(&self, room_id: Uuid, exclude_player: Uuid, msg: ServerMessage) {
+    pub async fn broadcast_to_room_except(
+        &self,
+        room_id: Uuid,
+        exclude_player: Uuid,
+        msg: ServerMessage,
+    ) {
         let rooms = self.rooms.read().await;
         if let Some(players) = rooms.get(&room_id) {
             for (player_id, sender) in players {
@@ -196,13 +205,19 @@ impl WsHub {
     /// Check if player is connected
     pub async fn is_connected(&self, room_id: Uuid, player_id: Uuid) -> bool {
         let rooms = self.rooms.read().await;
-        rooms.get(&room_id).map(|p| p.contains_key(&player_id)).unwrap_or(false)
+        rooms
+            .get(&room_id)
+            .map(|p| p.contains_key(&player_id))
+            .unwrap_or(false)
     }
 
     /// Get all connected player IDs in a room
     pub async fn connected_players(&self, room_id: Uuid) -> Vec<Uuid> {
         let rooms = self.rooms.read().await;
-        rooms.get(&room_id).map(|p| p.keys().cloned().collect()).unwrap_or_default()
+        rooms
+            .get(&room_id)
+            .map(|p| p.keys().cloned().collect())
+            .unwrap_or_default()
     }
 }
 
@@ -259,7 +274,8 @@ mod tests {
         }
 
         // Send to player1 only
-        hub.send_to_player(room_id, player1, ServerMessage::Pong).await;
+        hub.send_to_player(room_id, player1, ServerMessage::Pong)
+            .await;
 
         assert!(rx1.try_recv().is_ok());
         assert!(rx2.try_recv().is_err());

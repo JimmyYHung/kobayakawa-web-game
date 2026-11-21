@@ -7,7 +7,9 @@ use uuid::Uuid;
 pub enum PlayerController {
     #[default]
     Human,
-    Ai { strategy: u8 },
+    Ai {
+        strategy: u8,
+    },
 }
 
 impl PlayerController {
@@ -64,7 +66,11 @@ impl Player {
     }
 
     pub fn bet_cost(&self, round: u8) -> u8 {
-        if round == 7 { 2 } else { 1 }
+        if round == 7 {
+            2
+        } else {
+            1
+        }
     }
 
     pub fn reset_for_round(&mut self) {

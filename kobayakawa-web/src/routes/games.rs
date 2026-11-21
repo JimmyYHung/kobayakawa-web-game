@@ -74,7 +74,9 @@ pub async fn process_action(
     axum::Extension(player_id): axum::Extension<Uuid>,
     Json(req): Json<ActionRequest>,
 ) -> ApiResult<Json<Value>> {
-    let events = game_service.process_action(game_id, player_id, req.action).await?;
+    let events = game_service
+        .process_action(game_id, player_id, req.action)
+        .await?;
 
     Ok(Json(serde_json::json!({
         "ok": true,
@@ -90,7 +92,9 @@ pub async fn process_bet(
     axum::Extension(player_id): axum::Extension<Uuid>,
     Json(req): Json<BetRequest>,
 ) -> ApiResult<Json<Value>> {
-    let events = game_service.process_bet(game_id, player_id, req.decision).await?;
+    let events = game_service
+        .process_bet(game_id, player_id, req.decision)
+        .await?;
 
     Ok(Json(serde_json::json!({
         "ok": true,
@@ -140,12 +144,14 @@ pub async fn get_game_state(
     Path(game_id): Path<Uuid>,
     axum::Extension(player_id): axum::Extension<Uuid>,
 ) -> ApiResult<Json<GameStateResponse>> {
-    let visible_state = game_service.get_visible_state(game_id, player_id).await?
+    let visible_state = game_service
+        .get_visible_state(game_id, player_id)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Game not found".to_string()))?;
 
     // Parse the visible state into our response type
-    let response: GameStateResponse = serde_json::from_value(visible_state)
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let response: GameStateResponse =
+        serde_json::from_value(visible_state).map_err(|e| ApiError::Internal(e.to_string()))?;
 
     Ok(Json(response))
 }
@@ -170,7 +176,9 @@ pub async fn handle_action_timeout(
     Path(game_id): Path<Uuid>,
     axum::Extension(player_id): axum::Extension<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let events = game_service.handle_action_timeout(game_id, player_id).await?;
+    let events = game_service
+        .handle_action_timeout(game_id, player_id)
+        .await?;
 
     Ok(Json(serde_json::json!({
         "ok": true,

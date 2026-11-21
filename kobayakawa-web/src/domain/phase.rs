@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
+    #[default]
     Lobby,
     Setup,
     Action,
@@ -17,7 +18,12 @@ impl Phase {
     pub fn is_playing(&self) -> bool {
         matches!(
             self,
-            Phase::Setup | Phase::Action | Phase::Betting | Phase::Reveal | Phase::Resolution | Phase::RoundEnd
+            Phase::Setup
+                | Phase::Action
+                | Phase::Betting
+                | Phase::Reveal
+                | Phase::Resolution
+                | Phase::RoundEnd
         )
     }
 
@@ -27,12 +33,6 @@ impl Phase {
 
     pub fn can_bet(&self) -> bool {
         matches!(self, Phase::Betting)
-    }
-}
-
-impl Default for Phase {
-    fn default() -> Self {
-        Phase::Lobby
     }
 }
 
@@ -50,7 +50,6 @@ mod tests {
         assert!(Phase::Finished.is_playing() == false);
     }
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]

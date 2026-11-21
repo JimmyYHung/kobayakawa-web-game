@@ -28,7 +28,7 @@ function snapBetting(hand: number | null): GameStateSnapshot {
     ...baseSnap(),
     phase: 'betting',
     is_betting: true,
-    current_bettor: SomeOrNull('p2'),
+    current_bettor: 'p2',
     self_hand: hand,
     self_pending_draw: null,
   };

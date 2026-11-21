@@ -2,7 +2,9 @@
 use crate::config::AppConfig;
 use crate::repositories::{game_repository::GameRepository, room_repository::RoomRepository};
 use crate::routes::{games, health, rooms, ws as ws_routes};
-use crate::services::{game_service::GameService, persistence::PersistenceService, room_service::RoomService};
+use crate::services::{
+    game_service::GameService, persistence::PersistenceService, room_service::RoomService,
+};
 use crate::ws::hub::WsHub;
 use axum::{
     middleware,
@@ -11,11 +13,7 @@ use axum::{
 };
 use tokio::signal;
 use tower::ServiceBuilder;
-use tower_http::{
-    cors::CorsLayer,
-    trace::TraceLayer,
-    compression::CompressionLayer,
-};
+use tower_http::{compression::CompressionLayer, cors::CorsLayer, trace::TraceLayer};
 use tracing::info;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -53,7 +51,11 @@ async fn main() -> anyhow::Result<()> {
     let room_repo = RoomRepository::new(persistence.clone());
     let game_repo = GameRepository::new(persistence.clone());
     let room_service = RoomService::new(room_repo, persistence.clone());
-    let game_service = GameService::new(game_repo, RoomRepository::new(persistence.clone()), persistence);
+    let game_service = GameService::new(
+        game_repo,
+        RoomRepository::new(persistence.clone()),
+        persistence,
+    );
     let ws_hub = WsHub::new();
 
     // Build CORS layer
@@ -65,7 +67,13 @@ async fn main() -> anyhow::Result<()> {
         .collect();
     let cors = CorsLayer::new()
         .allow_origin(origins)
-        .allow_methods([axum::http::Method::GET, axum::http::Method::POST, axum::http::Method::PUT, axum::http::Method::DELETE, axum::http::Method::OPTIONS])
+        .allow_methods([
+            axum::http::Method::GET,
+            axum::http::Method::POST,
+            axum::http::Method::PUT,
+            axum::http::Method::DELETE,
+            axum::http::Method::OPTIONS,
+        ])
         .allow_headers([
             axum::http::header::CONTENT_TYPE,
             axum::http::header::AUTHORIZATION,
@@ -91,9 +99,18 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/games/:game_id/bet", post(games::process_bet))
         .route("/api/games/:game_id/resolve", post(games::resolve_round))
         .route("/api/games/:game_id/state", get(games::get_game_state))
-        .route("/api/games/:game_id/action/timeout", post(games::handle_action_timeout))
-        .route("/api/games/:game_id/bet/timeout", post(games::handle_bet_timeout))
-        .route("/api/games/:game_id/controller", post(games::set_player_controller))
+        .route(
+            "/api/games/:game_id/action/timeout",
+            post(games::handle_action_timeout),
+        )
+        .route(
+            "/api/games/:game_id/bet/timeout",
+            post(games::handle_bet_timeout),
+        )
+        .route(
+            "/api/games/:game_id/controller",
+            post(games::set_player_controller),
+        )
         .with_state(game_service.clone());
 
     let ws_router = Router::new()
@@ -113,7 +130,7 @@ async fn main() -> anyhow::Result<()> {
                 .layer(TraceLayer::new_for_http())
                 .layer(CompressionLayer::new())
                 .layer(cors)
-                .layer(middleware::from_fn(add_request_id))
+                .layer(middleware::from_fn(add_request_id)),
         );
 
     // Start server
@@ -134,16 +151,17 @@ async fn add_request_id(
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     let request_id = uuid::Uuid::new_v4().to_string();
-    request.headers_mut().insert(
-        "x-request-id",
-        request_id.parse().unwrap(),
-    );
+    request
+        .headers_mut()
+        .insert("x-request-id", request_id.parse().unwrap());
     next.run(request).await
 }
 
 async fn shutdown_signal() {
     let ctrl_c = async {
-        signal::ctrl_c().await.expect("Failed to install Ctrl+C handler");
+        signal::ctrl_c()
+            .await
+            .expect("Failed to install Ctrl+C handler");
     };
 
     #[cfg(unix)]

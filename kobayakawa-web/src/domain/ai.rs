@@ -1,6 +1,6 @@
 use crate::domain::action::Action;
-use crate::domain::player::BetDecision;
 use crate::domain::phase::Phase;
+use crate::domain::player::BetDecision;
 use rand::seq::SliceRandom;
 use rand::Rng;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,7 +94,7 @@ impl AiDebug {
 #[macro_export]
 macro_rules! ai_debug {
     ($($arg:tt)*) => {
-        if crate::domain::ai::AiDebug::enabled() {
+        if $crate::domain::ai::AiDebug::enabled() {
             eprintln!("[AI_DEBUG] {}", format_args!($($arg)*));
         }
     };
@@ -106,15 +106,22 @@ pub struct RandomStrategy<R: Rng + Send> {
 
 impl<R: Rng + Send> RandomStrategy<R> {
     pub fn new(rng: R) -> Self {
-        Self { rng: std::sync::Mutex::new(rng) }
+        Self {
+            rng: std::sync::Mutex::new(rng),
+        }
     }
 }
 
 impl<R: Rng + Send + 'static> AiStrategy for RandomStrategy<R> {
-    fn name(&self) -> &'static str { "random" }
+    fn name(&self) -> &'static str {
+        "random"
+    }
     fn choose_action(&self, _snapshot: &GameStateSnapshot, legal: &[LegalAction]) -> LegalAction {
         let mut rng = self.rng.lock().unwrap();
-        let chosen = legal.choose(&mut *rng).cloned().unwrap_or(LegalAction::DrawAndDiscardFirst);
+        let chosen = legal
+            .choose(&mut *rng)
+            .cloned()
+            .unwrap_or(LegalAction::DrawAndDiscardFirst);
         ai_debug!("strategy=random choose_action={:?}", chosen);
         chosen
     }
@@ -134,7 +141,9 @@ impl<R: Rng + Send + 'static> AiStrategy for RandomStrategy<R> {
 pub struct HeuristicStrategy;
 
 impl AiStrategy for HeuristicStrategy {
-    fn name(&self) -> &'static str { "heuristic" }
+    fn name(&self) -> &'static str {
+        "heuristic"
+    }
     fn choose_action(&self, snapshot: &GameStateSnapshot, legal: &[LegalAction]) -> LegalAction {
         // If a pending draw exists, decide keep based on value.
         if let Some(drawn) = snapshot.self_pending_draw {
@@ -144,12 +153,21 @@ impl AiStrategy for HeuristicStrategy {
             } else {
                 LegalAction::DrawAndDiscardKeepHand
             };
-            ai_debug!("strategy=heuristic choose_action={:?} (hand={} drawn={})", chosen, hand, drawn);
+            ai_debug!(
+                "strategy=heuristic choose_action={:?} (hand={} drawn={})",
+                chosen,
+                hand,
+                drawn
+            );
             return chosen;
         }
         // Prefer replace kobayakawa if kobayakawa low.
-        if legal.contains(&LegalAction::ReplaceKobayakawa) && snapshot.kobayakawa.unwrap_or(0) <= 3 {
-            ai_debug!("strategy=heuristic choose_action=ReplaceKobayakawa (kobayakawa={:?})", snapshot.kobayakawa);
+        if legal.contains(&LegalAction::ReplaceKobayakawa) && snapshot.kobayakawa.unwrap_or(0) <= 3
+        {
+            ai_debug!(
+                "strategy=heuristic choose_action=ReplaceKobayakawa (kobayakawa={:?})",
+                snapshot.kobayakawa
+            );
             return LegalAction::ReplaceKobayakawa;
         }
         let chosen = LegalAction::DrawAndDiscardFirst;
@@ -163,7 +181,11 @@ impl AiStrategy for HeuristicStrategy {
         } else {
             BetDecision::Pass
         };
-        ai_debug!("strategy=heuristic choose_bet={:?} (hand={})", decision, hand);
+        ai_debug!(
+            "strategy=heuristic choose_bet={:?} (hand={})",
+            decision,
+            hand
+        );
         decision
     }
 }
@@ -174,7 +196,11 @@ mod tests {
     use rand::rngs::StdRng;
     use rand::SeedableRng;
 
-    fn snap(hand: Option<i32>, pending: Option<i32>, bet: Option<BetDecision>) -> GameStateSnapshot {
+    fn snap(
+        hand: Option<i32>,
+        pending: Option<i32>,
+        bet: Option<BetDecision>,
+    ) -> GameStateSnapshot {
         GameStateSnapshot {
             game_id: Uuid::new_v4(),
             phase: Phase::Action,
@@ -216,7 +242,13 @@ mod tests {
     fn heuristic_keeps_higher() {
         let s = HeuristicStrategy;
         let snap = snap(Some(3), Some(9), None);
-        let d = s.choose_action(&snap, &[LegalAction::DrawAndDiscardKeepHand, LegalAction::DrawAndDiscardKeepDrawn]);
+        let d = s.choose_action(
+            &snap,
+            &[
+                LegalAction::DrawAndDiscardKeepHand,
+                LegalAction::DrawAndDiscardKeepDrawn,
+            ],
+        );
         assert!(matches!(d, LegalAction::DrawAndDiscardKeepDrawn));
     }
 
@@ -224,7 +256,13 @@ mod tests {
     fn heuristic_keeps_hand_when_higher() {
         let s = HeuristicStrategy;
         let snap = snap(Some(9), Some(3), None);
-        let d = s.choose_action(&snap, &[LegalAction::DrawAndDiscardKeepHand, LegalAction::DrawAndDiscardKeepDrawn]);
+        let d = s.choose_action(
+            &snap,
+            &[
+                LegalAction::DrawAndDiscardKeepHand,
+                LegalAction::DrawAndDiscardKeepDrawn,
+            ],
+        );
         assert!(matches!(d, LegalAction::DrawAndDiscardKeepHand));
     }
 
@@ -232,14 +270,20 @@ mod tests {
     fn heuristic_bets_on_high_hand() {
         let s = HeuristicStrategy;
         let snap = snap_betting(Some(9), None);
-        assert_eq!(s.choose_bet(&snap, &[LegalBet::Fight, LegalBet::Pass]), BetDecision::Fight);
+        assert_eq!(
+            s.choose_bet(&snap, &[LegalBet::Fight, LegalBet::Pass]),
+            BetDecision::Fight
+        );
     }
 
     #[test]
     fn heuristic_passes_on_low_hand() {
         let s = HeuristicStrategy;
         let snap = snap_betting(Some(3), None);
-        assert_eq!(s.choose_bet(&snap, &[LegalBet::Fight, LegalBet::Pass]), BetDecision::Pass);
+        assert_eq!(
+            s.choose_bet(&snap, &[LegalBet::Fight, LegalBet::Pass]),
+            BetDecision::Pass
+        );
     }
 
     #[test]
@@ -247,7 +291,10 @@ mod tests {
         let rng = StdRng::seed_from_u64(1);
         let s = RandomStrategy::new(rng);
         let snap = snap(Some(3), None, None);
-        let legal = vec![LegalAction::DrawAndDiscardFirst, LegalAction::ReplaceKobayakawa];
+        let legal = vec![
+            LegalAction::DrawAndDiscardFirst,
+            LegalAction::ReplaceKobayakawa,
+        ];
         let d = s.choose_action(&snap, &legal);
         assert!(legal.contains(&d));
     }

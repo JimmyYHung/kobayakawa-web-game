@@ -3,7 +3,7 @@ use crate::domain::game::Game;
 use crate::domain::player::PlayerController;
 use crate::domain::room::{Room, RoomSettings, RoomStatus};
 use chrono::{DateTime, Utc};
-use sqlx::{SqlitePool, Row};
+use sqlx::{Row, SqlitePool};
 use std::sync::Arc;
 use thiserror::Error;
 use uuid::Uuid;
@@ -27,11 +27,15 @@ pub struct PersistenceService {
 
 impl PersistenceService {
     pub fn new(pool: SqlitePool) -> Self {
-        Self { pool: Arc::new(pool) }
+        Self {
+            pool: Arc::new(pool),
+        }
     }
 
     pub async fn migrate(&self) -> Result<(), PersistenceError> {
-        sqlx::migrate!("./migrations").run(self.pool.as_ref()).await?;
+        sqlx::migrate!("./migrations")
+            .run(self.pool.as_ref())
+            .await?;
         Ok(())
     }
 
@@ -137,13 +141,18 @@ impl PersistenceService {
         Ok(Room {
             id: Uuid::parse_str(&row.get::<String, _>("id")).unwrap(),
             code: row.get("code"),
-            host_player_id: row.get::<Option<String>, _>("host_player_id")
+            host_player_id: row
+                .get::<Option<String>, _>("host_player_id")
                 .map(|s| Uuid::parse_str(&s).unwrap()),
             status,
             max_players: row.get::<i64, _>("max_players") as u8,
             settings,
-            created_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("created_at")).unwrap().with_timezone(&Utc),
-            updated_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("updated_at")).unwrap().with_timezone(&Utc),
+            created_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("created_at"))
+                .unwrap()
+                .with_timezone(&Utc),
+            updated_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("updated_at"))
+                .unwrap()
+                .with_timezone(&Utc),
         })
     }
 
@@ -189,7 +198,9 @@ impl PersistenceService {
         .fetch_all(self.pool.as_ref())
         .await?;
 
-                    let players = rows.into_iter().map(|row| PlayerInfo {
+        let players = rows
+            .into_iter()
+            .map(|row| PlayerInfo {
                 id: Uuid::parse_str(&row.get::<String, _>("id")).unwrap(),
                 room_id: Uuid::parse_str(&row.get::<String, _>("room_id")).unwrap(),
                 seat: row.get::<i64, _>("seat") as u8,
@@ -200,15 +211,23 @@ impl PersistenceService {
                     _ => PlayerController::Human,
                 },
                 connected: row.get("connected"),
-                joined_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("joined_at")).unwrap().with_timezone(&Utc),
-                last_seen_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("last_seen_at")).unwrap().with_timezone(&Utc),
+                joined_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("joined_at"))
+                    .unwrap()
+                    .with_timezone(&Utc),
+                last_seen_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("last_seen_at"))
+                    .unwrap()
+                    .with_timezone(&Utc),
                 is_ready: row.get("is_ready"),
-            }).collect();
+            })
+            .collect();
 
         Ok(players)
     }
 
-    pub async fn get_player(&self, player_id: Uuid) -> Result<Option<PlayerInfo>, PersistenceError> {
+    pub async fn get_player(
+        &self,
+        player_id: Uuid,
+    ) -> Result<Option<PlayerInfo>, PersistenceError> {
         let row = sqlx::query(
             "SELECT id, room_id, seat, name, token_hash, controller, connected, joined_at, last_seen_at, is_ready FROM players WHERE id = ?"
         )
@@ -228,8 +247,12 @@ impl PersistenceService {
                     _ => PlayerController::Human,
                 },
                 connected: row.get("connected"),
-                joined_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("joined_at")).unwrap().with_timezone(&Utc),
-                last_seen_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("last_seen_at")).unwrap().with_timezone(&Utc),
+                joined_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("joined_at"))
+                    .unwrap()
+                    .with_timezone(&Utc),
+                last_seen_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("last_seen_at"))
+                    .unwrap()
+                    .with_timezone(&Utc),
                 is_ready: row.get("is_ready"),
             }))
         } else {
@@ -237,7 +260,11 @@ impl PersistenceService {
         }
     }
 
-    pub async fn update_player_connection(&self, player_id: Uuid, connected: bool) -> Result<(), PersistenceError> {
+    pub async fn update_player_connection(
+        &self,
+        player_id: Uuid,
+        connected: bool,
+    ) -> Result<(), PersistenceError> {
         let now = Utc::now();
         sqlx::query("UPDATE players SET connected = ?, last_seen_at = ? WHERE id = ?")
             .bind(connected)
@@ -248,7 +275,11 @@ impl PersistenceService {
         Ok(())
     }
 
-    pub async fn set_player_ready(&self, player_id: Uuid, ready: bool) -> Result<(), PersistenceError> {
+    pub async fn set_player_ready(
+        &self,
+        player_id: Uuid,
+        ready: bool,
+    ) -> Result<(), PersistenceError> {
         sqlx::query("UPDATE players SET is_ready = ? WHERE id = ?")
             .bind(ready)
             .bind(player_id.to_string())
@@ -359,28 +390,33 @@ impl PersistenceService {
         .fetch_all(self.pool.as_ref())
         .await?;
 
-        let events = rows.into_iter().map(|row| {
-            let payload_json: String = row.get("payload_json");
-            GameEvent {
-                id: Uuid::parse_str(&row.get::<String, _>("id")).unwrap(),
-                game_id: Uuid::parse_str(&row.get::<String, _>("game_id")).unwrap(),
-                round: row.get::<i64, _>("round") as u8,
-                phase: match row.get::<String, _>("phase").as_str() {
-                    "lobby" => crate::domain::phase::Phase::Lobby,
-                    "setup" => crate::domain::phase::Phase::Setup,
-                    "action" => crate::domain::phase::Phase::Action,
-                    "betting" => crate::domain::phase::Phase::Betting,
-                    "reveal" => crate::domain::phase::Phase::Reveal,
-                    "resolution" => crate::domain::phase::Phase::Resolution,
-                    "roundend" => crate::domain::phase::Phase::RoundEnd,
-                    "finished" => crate::domain::phase::Phase::Finished,
-                    _ => crate::domain::phase::Phase::Lobby,
-                },
-                event_type: row.get("event_type"),
-                payload: serde_json::from_str(&payload_json).unwrap(),
-                created_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("created_at")).unwrap().with_timezone(&Utc),
-            }
-        }).collect();
+        let events = rows
+            .into_iter()
+            .map(|row| {
+                let payload_json: String = row.get("payload_json");
+                GameEvent {
+                    id: Uuid::parse_str(&row.get::<String, _>("id")).unwrap(),
+                    game_id: Uuid::parse_str(&row.get::<String, _>("game_id")).unwrap(),
+                    round: row.get::<i64, _>("round") as u8,
+                    phase: match row.get::<String, _>("phase").as_str() {
+                        "lobby" => crate::domain::phase::Phase::Lobby,
+                        "setup" => crate::domain::phase::Phase::Setup,
+                        "action" => crate::domain::phase::Phase::Action,
+                        "betting" => crate::domain::phase::Phase::Betting,
+                        "reveal" => crate::domain::phase::Phase::Reveal,
+                        "resolution" => crate::domain::phase::Phase::Resolution,
+                        "roundend" => crate::domain::phase::Phase::RoundEnd,
+                        "finished" => crate::domain::phase::Phase::Finished,
+                        _ => crate::domain::phase::Phase::Lobby,
+                    },
+                    event_type: row.get("event_type"),
+                    payload: serde_json::from_str(&payload_json).unwrap(),
+                    created_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("created_at"))
+                        .unwrap()
+                        .with_timezone(&Utc),
+                }
+            })
+            .collect();
 
         Ok(events)
     }
@@ -410,11 +446,10 @@ mod tests {
         sqlx::migrate!("./migrations").run(&pool).await.unwrap();
         // 確保 controller 欄位存在（sqlx::migrate! 編譯期巨集若未掃描到新
         //  migration 檔案，此處備援，避免 ColumnNotFound）。
-        let _ = sqlx::query(
-            "ALTER TABLE players ADD COLUMN controller TEXT NOT NULL DEFAULT 'human'",
-        )
-        .execute(&pool)
-        .await;
+        let _ =
+            sqlx::query("ALTER TABLE players ADD COLUMN controller TEXT NOT NULL DEFAULT 'human'")
+                .execute(&pool)
+                .await;
         pool
     }
 
@@ -441,8 +476,18 @@ mod tests {
 
         let room_id = room.id;
         let player_id = Uuid::new_v4();
-        
-        persistence.create_player(player_id, room_id, 1, "Test".to_string(), "hash".to_string(), PlayerController::Human).await.unwrap();
+
+        persistence
+            .create_player(
+                player_id,
+                room_id,
+                1,
+                "Test".to_string(),
+                "hash".to_string(),
+                PlayerController::Human,
+            )
+            .await
+            .unwrap();
 
         let players = persistence.get_players(room_id).await.unwrap();
         assert_eq!(players.len(), 1);
@@ -472,5 +517,103 @@ mod tests {
         assert_eq!(loaded.id, game.id);
         assert_eq!(loaded.room_id, game.room_id);
         assert_eq!(loaded.players.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn test_get_room_not_found() {
+        let pool = setup_test_db().await;
+        let persistence = PersistenceService::new(pool);
+
+        let missing = Uuid::new_v4();
+        let result = persistence.get_room(missing).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_get_player_not_found() {
+        let pool = setup_test_db().await;
+        let persistence = PersistenceService::new(pool);
+
+        let result = persistence.get_player(Uuid::new_v4()).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_get_game_not_found() {
+        let pool = setup_test_db().await;
+        let persistence = PersistenceService::new(pool);
+
+        let result = persistence.get_game(Uuid::new_v4()).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_set_player_ready_and_delete_player() {
+        let pool = setup_test_db().await;
+        let persistence = PersistenceService::new(pool);
+
+        let room = crate::domain::room::Room::new("ABC123".to_string(), Uuid::new_v4(), 4);
+        persistence.create_room(&room).await.unwrap();
+
+        let room_id = room.id;
+        let player_id = Uuid::new_v4();
+        persistence
+            .create_player(
+                player_id,
+                room_id,
+                1,
+                "Test".to_string(),
+                "hash".to_string(),
+                PlayerController::Human,
+            )
+            .await
+            .unwrap();
+
+        // 設定 ready 為 true
+        persistence.set_player_ready(player_id, true).await.unwrap();
+        let player = persistence.get_player(player_id).await.unwrap().unwrap();
+        assert!(player.is_ready);
+
+        // 設定 ready 為 false
+        persistence
+            .set_player_ready(player_id, false)
+            .await
+            .unwrap();
+        let player = persistence.get_player(player_id).await.unwrap().unwrap();
+        assert!(!player.is_ready);
+
+        // 刪除玩家
+        persistence.delete_player(player_id).await.unwrap();
+        let players = persistence.get_players(room_id).await.unwrap();
+        assert!(players.is_empty());
+
+        // 刪除不存在的玩家不應 panic
+        persistence.delete_player(Uuid::new_v4()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_save_game_upsert_conflict() {
+        let pool = setup_test_db().await;
+        let persistence = PersistenceService::new(pool);
+
+        let room = crate::domain::room::Room::new("ABC123".to_string(), Uuid::new_v4(), 4);
+        persistence.create_room(&room).await.unwrap();
+
+        let room_id = room.id;
+        let players = vec![crate::domain::player::Player::new(
+            Uuid::new_v4(),
+            1,
+            "A".to_string(),
+        )];
+        let mut game = crate::domain::game::Game::new(room_id, players);
+
+        persistence.save_game(&game).await.unwrap();
+
+        // 修改並再次 save，應觸發 ON CONFLICT 更新而不報錯
+        game.pot = 42;
+        persistence.save_game(&game).await.unwrap();
+
+        let loaded = persistence.get_game(game.id).await.unwrap().unwrap();
+        assert_eq!(loaded.pot, 42);
     }
 }

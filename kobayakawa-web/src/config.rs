@@ -48,7 +48,9 @@ impl AppConfig {
     }
 
     pub fn server_addr(&self) -> SocketAddr {
-        format!("{}:{}", self.server.host, self.server.port).parse().unwrap()
+        format!("{}:{}", self.server.host, self.server.port)
+            .parse()
+            .unwrap()
     }
 }
 
@@ -65,12 +67,19 @@ impl Default for AppConfig {
                 max_connections: 10,
             },
             cors: CorsConfig {
-                allowed_origins: vec!["http://localhost:5173".to_string(), "http://localhost:3000".to_string()],
+                allowed_origins: vec![
+                    "http://localhost:5173".to_string(),
+                    "http://localhost:3000".to_string(),
+                ],
                 allowed_methods: vec!["GET", "POST", "PUT", "DELETE", "OPTIONS"]
                     .into_iter()
                     .map(String::from)
                     .collect(),
-                allowed_headers: vec!["Content-Type".to_string(), "Authorization".to_string(), "X-Requested-With".to_string()],
+                allowed_headers: vec![
+                    "Content-Type".to_string(),
+                    "Authorization".to_string(),
+                    "X-Requested-With".to_string(),
+                ],
                 allow_credentials: true,
             },
             rate_limit: RateLimitConfig {

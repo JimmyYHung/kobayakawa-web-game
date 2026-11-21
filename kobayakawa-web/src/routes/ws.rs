@@ -13,7 +13,8 @@ pub async fn ws_handler(
     // For now, we'll extract from query
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Response {
-    let player_id = params.get("player_id")
+    let player_id = params
+        .get("player_id")
         .and_then(|s| Uuid::parse_str(s).ok())
         .unwrap_or(Uuid::nil());
 

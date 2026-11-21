@@ -2,11 +2,11 @@ use crate::domain::player::PlayerController;
 use crate::domain::room::{Room, RoomSettings, RoomStatus};
 use crate::repositories::room_repository::RoomRepository;
 use crate::services::persistence::PersistenceService;
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use argon2::password_hash::{rand_core::OsRng, SaltString};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use chrono::Utc;
 use rand::Rng;
 use thiserror::Error;
-use chrono::Utc;
 use uuid::Uuid;
 
 #[derive(Debug, Error)]
@@ -45,7 +45,10 @@ pub struct RoomService {
 
 impl RoomService {
     pub fn new(repository: RoomRepository, persistence: PersistenceService) -> Self {
-        Self { repository, persistence }
+        Self {
+            repository,
+            persistence,
+        }
     }
 
     pub async fn create_room(
@@ -60,16 +63,25 @@ impl RoomService {
         let code = self.generate_unique_code().await?;
         let host_id = Uuid::new_v4();
         let room = Room::new(code.clone(), host_id, max_players);
-        
+
         // Save room
         self.repository.create(&room).await?;
 
         // Create host player with token
         let token = self.generate_token();
         let token_hash = self.hash_token(&token)?;
-        
+
         let player = crate::domain::player::Player::new(host_id, 1, host_name);
-        self.persistence.create_player(host_id, room.id, 1, player.name.clone(), token_hash, player.controller).await?;
+        self.persistence
+            .create_player(
+                host_id,
+                room.id,
+                1,
+                player.name.clone(),
+                token_hash,
+                player.controller,
+            )
+            .await?;
 
         Ok((room, host_id, token))
     }
@@ -80,7 +92,10 @@ impl RoomService {
         code: &str,
         strategy: u8,
     ) -> Result<(Room, Uuid, u8), RoomServiceError> {
-        let room = self.repository.get_by_code(code).await?
+        let room = self
+            .repository
+            .get_by_code(code)
+            .await?
             .ok_or(RoomServiceError::NotFound)?;
 
         if room.status != RoomStatus::Waiting {
@@ -99,7 +114,16 @@ impl RoomService {
         let mut player = crate::domain::player::Player::new(player_id, seat, name);
         player.controller = PlayerController::Ai { strategy };
 
-        self.persistence.create_player(player_id, room.id, seat, player.name.clone(), String::new(), player.controller).await?;
+        self.persistence
+            .create_player(
+                player_id,
+                room.id,
+                seat,
+                player.name.clone(),
+                String::new(),
+                player.controller,
+            )
+            .await?;
 
         Ok((room, player_id, seat))
     }
@@ -109,7 +133,10 @@ impl RoomService {
         code: &str,
         player_name: String,
     ) -> Result<(Room, Uuid, u8, String), RoomServiceError> {
-        let room = self.repository.get_by_code(code).await?
+        let room = self
+            .repository
+            .get_by_code(code)
+            .await?
             .ok_or(RoomServiceError::NotFound)?;
 
         if room.status != RoomStatus::Waiting {
@@ -127,13 +154,29 @@ impl RoomService {
         let token_hash = self.hash_token(&token)?;
 
         let player = crate::domain::player::Player::new(player_id, seat, player_name);
-        self.persistence.create_player(player_id, room.id, seat, player.name.clone(), token_hash, player.controller).await?;
+        self.persistence
+            .create_player(
+                player_id,
+                room.id,
+                seat,
+                player.name.clone(),
+                token_hash,
+                player.controller,
+            )
+            .await?;
 
         Ok((room, player_id, seat, token))
     }
 
-    pub async fn leave_room(&self, room_id: Uuid, player_id: Uuid) -> Result<Option<Uuid>, RoomServiceError> {
-        let room = self.repository.get(room_id).await?
+    pub async fn leave_room(
+        &self,
+        room_id: Uuid,
+        player_id: Uuid,
+    ) -> Result<Option<Uuid>, RoomServiceError> {
+        let room = self
+            .repository
+            .get(room_id)
+            .await?
             .ok_or(RoomServiceError::NotFound)?;
 
         self.persistence.delete_player(player_id).await?;
@@ -142,9 +185,7 @@ impl RoomService {
         let new_host = if room.host_player_id == Some(player_id) {
             // Find next player by seat order
             let players = self.persistence.get_players(room_id).await?;
-            players.into_iter()
-                .min_by_key(|p| p.seat)
-                .map(|p| p.id)
+            players.into_iter().min_by_key(|p| p.seat).map(|p| p.id)
         } else {
             room.host_player_id
         };
@@ -166,8 +207,15 @@ impl RoomService {
         Ok(new_host)
     }
 
-    pub async fn set_ready(&self, room_id: Uuid, player_id: Uuid, ready: bool) -> Result<(), RoomServiceError> {
-        self.repository.get(room_id).await?
+    pub async fn set_ready(
+        &self,
+        room_id: Uuid,
+        player_id: Uuid,
+        ready: bool,
+    ) -> Result<(), RoomServiceError> {
+        self.repository
+            .get(room_id)
+            .await?
             .ok_or(RoomServiceError::NotFound)?;
 
         self.persistence.set_player_ready(player_id, ready).await?;
@@ -176,7 +224,10 @@ impl RoomService {
     }
 
     pub async fn start_game(&self, room_id: Uuid, host_id: Uuid) -> Result<Uuid, RoomServiceError> {
-        let room = self.repository.get(room_id).await?
+        let room = self
+            .repository
+            .get(room_id)
+            .await?
             .ok_or(RoomServiceError::NotFound)?;
 
         if room.host_player_id != Some(host_id) {
@@ -213,8 +264,16 @@ impl RoomService {
         Ok(self.repository.get_by_code(code).await?)
     }
 
-    pub async fn update_settings(&self, room_id: Uuid, host_id: Uuid, settings: RoomSettings) -> Result<Room, RoomServiceError> {
-        let mut room = self.repository.get(room_id).await?
+    pub async fn update_settings(
+        &self,
+        room_id: Uuid,
+        host_id: Uuid,
+        settings: RoomSettings,
+    ) -> Result<Room, RoomServiceError> {
+        let mut room = self
+            .repository
+            .get(room_id)
+            .await?
             .ok_or(RoomServiceError::NotFound)?;
 
         if room.host_player_id != Some(host_id) {
@@ -242,7 +301,9 @@ impl RoomService {
             }
         }
 
-        Err(RoomServiceError::Internal("Failed to generate unique code".to_string()))
+        Err(RoomServiceError::Internal(
+            "Failed to generate unique code".to_string(),
+        ))
     }
 
     pub fn generate_token(&self) -> String {
@@ -256,17 +317,20 @@ impl RoomService {
     pub fn hash_token(&self, token: &str) -> Result<String, RoomServiceError> {
         let salt = SaltString::generate(&mut OsRng);
         let argon2 = Argon2::default();
-        let hash = argon2.hash_password(token.as_bytes(), &salt)
+        let hash = argon2
+            .hash_password(token.as_bytes(), &salt)
             .map_err(|e| RoomServiceError::Internal(e.to_string()))?
             .to_string();
         Ok(hash)
     }
 
     pub fn verify_token(&self, token: &str, hash: &str) -> Result<bool, RoomServiceError> {
-        let parsed_hash = PasswordHash::new(hash)
-            .map_err(|e| RoomServiceError::Internal(e.to_string()))?;
+        let parsed_hash =
+            PasswordHash::new(hash).map_err(|e| RoomServiceError::Internal(e.to_string()))?;
         let argon2 = Argon2::default();
-        Ok(argon2.verify_password(token.as_bytes(), &parsed_hash).is_ok())
+        Ok(argon2
+            .verify_password(token.as_bytes(), &parsed_hash)
+            .is_ok())
     }
 }
 
@@ -291,7 +355,7 @@ mod tests {
         let service = RoomService::new(repo, persistence);
 
         let (room, host_id, token) = service.create_room("Host".to_string(), 4).await.unwrap();
-        
+
         assert_eq!(room.max_players, 4);
         assert_eq!(room.host_player_id, Some(host_id));
         assert!(!token.is_empty());
@@ -305,8 +369,11 @@ mod tests {
         let service = RoomService::new(repo, persistence);
 
         let (room, host_id, _) = service.create_room("Host".to_string(), 4).await.unwrap();
-        let (joined_room, player_id, seat, token) = service.join_room(&room.code, "Player2".to_string()).await.unwrap();
-        
+        let (joined_room, player_id, seat, token) = service
+            .join_room(&room.code, "Player2".to_string())
+            .await
+            .unwrap();
+
         assert_eq!(joined_room.id, room.id);
         assert_eq!(seat, 2);
         assert_ne!(player_id, host_id);
@@ -322,7 +389,7 @@ mod tests {
 
         let token = service.generate_token();
         let hash = service.hash_token(&token).unwrap();
-        
+
         assert!(service.verify_token(&token, &hash).unwrap());
         assert!(!service.verify_token("wrong", &hash).unwrap());
     }
