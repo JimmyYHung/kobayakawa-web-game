@@ -91,9 +91,9 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/games/:game_id/bet", post(games::process_bet))
         .route("/api/games/:game_id/resolve", post(games::resolve_round))
         .route("/api/games/:game_id/state", get(games::get_game_state))
-        .route("/api/games/:game_id/events", get(games::get_game_events))
         .route("/api/games/:game_id/action/timeout", post(games::handle_action_timeout))
         .route("/api/games/:game_id/bet/timeout", post(games::handle_bet_timeout))
+        .route("/api/games/:game_id/controller", post(games::set_player_controller))
         .with_state(game_service.clone());
 
     let ws_router = Router::new()

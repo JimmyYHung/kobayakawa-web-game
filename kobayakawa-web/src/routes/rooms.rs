@@ -32,12 +32,26 @@ pub struct JoinRoomRequest {
     pub player_name: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct JoinAiRequest {
+    /// AI strategy index (0 = random, 1 = heuristic).
+    #[serde(default)]
+    pub strategy: u8,
+}
+
 #[derive(Debug, Serialize)]
 pub struct JoinRoomResponse {
     pub room: RoomResponse,
     pub player_id: Uuid,
     pub seat: u8,
     pub token: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct JoinAiResponse {
+    pub room: RoomResponse,
+    pub player_id: Uuid,
+    pub seat: u8,
 }
 
 #[derive(Debug, Serialize)]
@@ -199,6 +213,24 @@ pub async fn update_settings(
     room_resp.player_count = player_count;
 
     Ok(Json(room_resp))
+}
+
+pub async fn join_ai_by_code(
+    State(room_service): State<RoomService>,
+    Path(code): Path<String>,
+    Json(req): Json<JoinAiRequest>,
+) -> ApiResult<Json<JoinAiResponse>> {
+    let (room, player_id, seat) = room_service.join_ai(&code, req.strategy).await?;
+
+    let player_count = room_service.repository.count_players(room.id).await?;
+    let mut room_resp: RoomResponse = room.into();
+    room_resp.player_count = player_count;
+
+    Ok(Json(JoinAiResponse {
+        room: room_resp,
+        player_id,
+        seat,
+    }))
 }
 
 pub async fn join_room_by_code(

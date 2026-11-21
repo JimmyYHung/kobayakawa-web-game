@@ -1,21 +1,26 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { roomApi } from '../api/client';
+import { roomApi, type RoomResponse, type RoomSettings } from '../api/client';
 import { useAuthStore } from '../state/authStore';
 import { useWebSocket } from '../ws/client';
-import { useGameStore } from '../state/gameStore';
+
+const AI_STRATEGIES: { value: number; label: string }[] = [
+  { value: 0, label: '隨機 AI' },
+  { value: 1, label: '啟發式 AI' },
+];
 
 export default function Lobby() {
   const { roomCode } = useParams<{ roomCode: string }>();
   const navigate = useNavigate();
-  const { playerId, roomId, token, player, clearAuth } = useAuthStore();
-  const { connect, disconnect, send, on, isConnected } = useWebSocket();
-  const [room, setRoom] = useState<roomApi.RoomResponse | null>(null);
+  const { playerId, roomId, token, clearAuth } = useAuthStore();
+  const { connect, disconnect, on } = useWebSocket();
+  const [room, setRoom] = useState<RoomResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [settings, setSettings] = useState<roomApi.RoomSettings | null>(null);
+  const [settings, setSettings] = useState<RoomSettings | null>(null);
+  const [isReady, setIsReady] = useState(false);
 
   // Subscribe to WebSocket events
   useEffect(() => {
@@ -37,28 +42,26 @@ export default function Lobby() {
       setRoom(msg.room);
     });
 
-    const unsubscribePlayerJoined = on('player_joined', (msg) => {
-      setRoom((prev) => prev ? { ...prev, player_count: prev.player_count + 1 } : null);
+    const unsubscribePlayerJoined = on('player_joined', (_msg) => {
+      setRoom((prev: RoomResponse | null) => (prev ? { ...prev, player_count: prev.player_count + 1 } : null));
     });
 
-    const unsubscribePlayerLeft = on('player_left', (msg) => {
-      setRoom((prev) => prev ? { ...prev, player_count: prev.player_count - 1 } : null);
-      if (msg.player_id === playerId) {
+    const unsubscribePlayerLeft = on('player_left', (_msg) => {
+      setRoom((prev: RoomResponse | null) => (prev ? { ...prev, player_count: Math.max(0, prev.player_count - 1) } : null));
+      if (_msg.player_id === playerId) {
         clearAuth();
         navigate('/');
       }
     });
 
     const unsubscribeHostChanged = on('host_changed', (msg) => {
-      setRoom((prev) => prev ? { ...prev, host_player_id: msg.new_host_id } : null);
+      setRoom((prev: RoomResponse | null) => (prev ? { ...prev, host_player_id: msg.new_host_id } : null));
     });
 
     const unsubscribePlayerReady = on('player_ready', (msg) => {
-      setRoom((prev) => {
-        if (!prev) return null;
-        // Update player ready status in room
-        return prev;
-      });
+      if (msg.player_id === playerId) {
+        setIsReady(msg.ready);
+      }
     });
 
     // Fetch initial room data
@@ -91,6 +94,7 @@ export default function Lobby() {
     if (!roomId || !playerId) return;
     try {
       await roomApi.setReady(roomId, playerId, ready);
+      setIsReady(ready);
     } catch (err) {
       setError(err instanceof Error ? err.message : '操作失敗');
     }
@@ -99,7 +103,7 @@ export default function Lobby() {
   const handleStartGame = async () => {
     if (!roomId || !playerId) return;
     try {
-      await roomApi.start(roomId, playerId);
+      await roomApi.startGame(roomId, playerId);
     } catch (err) {
       setError(err instanceof Error ? err.message : '開始遊戲失敗');
     }
@@ -134,8 +138,16 @@ export default function Lobby() {
     }
   };
 
+  const handleJoinAi = async (strategy: number) => {
+    if (!roomCode) return;
+    try {
+      await roomApi.joinAi(roomCode, strategy);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '加入 AI 失敗');
+    }
+  };
+
   const isHost = room?.host_player_id === playerId;
-  const allReady = room ? true : false; // Would need player list from WS
 
   if (loading) {
     return (
@@ -168,9 +180,9 @@ export default function Lobby() {
             <h2 style={{ fontSize: '24px', fontWeight: '700', color: 'var(--color-primary)' }}>
               房間 {room.code}
             </h2>
-            <p className="text-muted">座位：{player?.seat} / {room.max_players} 人</p>
+            <p className="text-muted">座位：? / {room.max_players} 人</p>
           </div>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button className="btn btn-secondary btn-sm" onClick={handleCopyInvite}>
               {copied ? '已複製!' : '複製邀請連結'}
             </button>
@@ -199,7 +211,7 @@ export default function Lobby() {
 
       {isHost && (
         <div className="card mb-4">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
             <div>
               <h3>房主控制</h3>
               <p className="text-muted">所有人準備後即可開始遊戲</p>
@@ -211,11 +223,23 @@ export default function Lobby() {
             >
               開始遊戲
             </button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {AI_STRATEGIES.map((s) => (
+                <button
+                  key={s.value}
+                  className="btn btn-outline btn-sm"
+                  onClick={() => handleJoinAi(s.value)}
+                  disabled={room.player_count >= room.max_players}
+                >
+                  加入 {s.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
 
-      {!isHost && player && (
+      {!isHost && (
         <div className="card mb-4">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
@@ -223,10 +247,10 @@ export default function Lobby() {
               <p className="text-muted">準備好後點擊按鈕</p>
             </div>
             <button
-              className={`btn btn-lg ${player.isReady ? 'btn-secondary' : 'btn-primary'}`}
-              onClick={() => handleReady(!player.isReady)}
+              className={`btn btn-lg ${isReady ? 'btn-secondary' : 'btn-primary'}`}
+              onClick={() => handleReady(!isReady)}
             >
-              {player.isReady ? '取消準備' : '準備完成'}
+              {isReady ? '取消準備' : '準備完成'}
             </button>
           </div>
         </div>
@@ -256,7 +280,7 @@ export default function Lobby() {
               <label className="label">平手決勝方式</label>
               <select
                 className="input"
-                value={settings.final_tiebreaker}
+                value={settings.final_tiebreaker ?? 'host'}
                 onChange={(e) => setSettings({ ...settings, final_tiebreaker: e.target.value as 'host' | 'shared' })}
               >
                 <option value="host">房主優先</option>

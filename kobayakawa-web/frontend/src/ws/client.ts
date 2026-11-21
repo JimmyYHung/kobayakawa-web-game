@@ -214,7 +214,6 @@ export const wsClient = new WebSocketClient();
 // React hook for using WebSocket in components
 export function useWebSocket() {
   const { roomId, playerId, token } = useAuthStore();
-  const gameStore = useGameStore();
 
   // This hook just provides access to the singleton
   // Actual connection is managed by the pages

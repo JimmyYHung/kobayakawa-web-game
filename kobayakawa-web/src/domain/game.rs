@@ -1,5 +1,5 @@
 use crate::domain::card::Card;
-use crate::domain::phase::Phase;
+use crate::domain::phase::{FlowState, Phase};
 use crate::domain::player::Player;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,7 @@ pub struct Game {
     pub id: Uuid,
     pub room_id: Uuid,
     pub phase: Phase,
+    pub flow_state: FlowState,
     pub round: u8,
     pub deck: Vec<Card>,
     pub discard_pile: Vec<Card>,
@@ -18,6 +19,7 @@ pub struct Game {
     pub pot: u8,
     pub round_bets: u8,
     pub current_actor: Option<Uuid>,
+    pub current_bettor: Option<Uuid>,
     pub starting_player: Option<Uuid>,
     pub winner: Option<Uuid>,
     pub final_winner: Option<Uuid>,
@@ -34,6 +36,7 @@ impl Game {
             id: Uuid::new_v4(),
             room_id,
             phase: Phase::Setup,
+            flow_state: FlowState::PlayerTurn,
             round: 1,
             deck,
             discard_pile: Vec::new(),
@@ -42,6 +45,7 @@ impl Game {
             pot: 8,
             round_bets: 0,
             current_actor: None,
+            current_bettor: None,
             starting_player: None,
             winner: None,
             final_winner: None,
@@ -115,6 +119,7 @@ mod tests {
         assert_eq!(game.room_id, room_id);
         assert_eq!(game.round, 1);
         assert_eq!(game.phase, Phase::Setup);
+        assert_eq!(game.flow_state, FlowState::PlayerTurn);
         assert_eq!(game.pot, 8);
         assert_eq!(game.deck.len(), 15);
         assert_eq!(game.players.len(), 3);

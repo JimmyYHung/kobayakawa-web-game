@@ -1,5 +1,5 @@
 use crate::domain::action::Action;
-use crate::domain::player::BetDecision;
+use crate::domain::player::{BetDecision, PlayerController};
 use crate::routes::error::{ApiError, ApiResult};
 use crate::services::game_service::GameService;
 use axum::{
@@ -22,11 +22,18 @@ pub struct BetRequest {
     pub decision: BetDecision,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ControllerRequest {
+    pub player_id: Uuid,
+    pub controller: PlayerController,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GameStateResponse {
     pub game_id: Uuid,
     pub room_id: Uuid,
-    pub phase: crate::domain::phase::Phase,
+    pub phase: String,
+    pub flow_state: String,
     pub round: u8,
     pub deck_count: usize,
     pub discard_pile: Vec<u8>,
@@ -34,6 +41,7 @@ pub struct GameStateResponse {
     pub pot: u8,
     pub round_bets: u8,
     pub current_actor: Option<Uuid>,
+    pub current_bettor: Option<Uuid>,
     pub starting_player: Option<Uuid>,
     pub winner: Option<Uuid>,
     pub final_winner: Option<Uuid>,
@@ -54,9 +62,10 @@ pub struct PlayerStateResponse {
     pub pending_draw: Option<u8>,
     pub discarded: Vec<u8>,
     pub has_acted: bool,
-    pub bet: Option<BetDecision>,
+    pub bet: Option<String>,
     pub rounds_won: u8,
     pub is_ready: bool,
+    pub controller: String,
 }
 
 pub async fn process_action(
@@ -87,6 +96,27 @@ pub async fn process_bet(
         "ok": true,
         "data": {
             "events": events
+        }
+    })))
+}
+
+pub async fn set_player_controller(
+    State(game_service): State<GameService>,
+    Path(game_id): Path<Uuid>,
+    Json(req): Json<ControllerRequest>,
+) -> ApiResult<Json<Value>> {
+    game_service
+        .set_player_controller(game_id, req.player_id, req.controller)
+        .await?;
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "data": {
+            "player_id": req.player_id,
+            "controller": match req.controller {
+                PlayerController::Human => "human",
+                PlayerController::Ai { .. } => "ai",
+            }
         }
     })))
 }

@@ -1,3 +1,4 @@
+use crate::domain::player::PlayerController;
 use crate::domain::room::{Room, RoomSettings, RoomStatus};
 use crate::repositories::room_repository::RoomRepository;
 use crate::services::persistence::PersistenceService;
@@ -52,7 +53,7 @@ impl RoomService {
         host_name: String,
         max_players: u8,
     ) -> Result<(Room, Uuid, String), RoomServiceError> {
-        if max_players < 3 || max_players > 6 {
+        if !(3..=6).contains(&max_players) {
             return Err(RoomServiceError::InvalidPlayerCount);
         }
 
@@ -68,9 +69,39 @@ impl RoomService {
         let token_hash = self.hash_token(&token)?;
         
         let player = crate::domain::player::Player::new(host_id, 1, host_name);
-        self.persistence.create_player(host_id, room.id, 1, player.name.clone(), token_hash).await?;
+        self.persistence.create_player(host_id, room.id, 1, player.name.clone(), token_hash, player.controller).await?;
 
         Ok((room, host_id, token))
+    }
+
+    /// Add an AI player to the room (fills a missing human player slot).
+    pub async fn join_ai(
+        &self,
+        code: &str,
+        strategy: u8,
+    ) -> Result<(Room, Uuid, u8), RoomServiceError> {
+        let room = self.repository.get_by_code(code).await?
+            .ok_or(RoomServiceError::NotFound)?;
+
+        if room.status != RoomStatus::Waiting {
+            return Err(RoomServiceError::GameInProgress);
+        }
+
+        let player_count = self.repository.count_players(room.id).await?;
+        if room.is_full(player_count) {
+            return Err(RoomServiceError::RoomFull);
+        }
+
+        let player_id = Uuid::new_v4();
+        let seat = (player_count + 1) as u8;
+        let name = format!("AI {}", seat);
+
+        let mut player = crate::domain::player::Player::new(player_id, seat, name);
+        player.controller = PlayerController::Ai { strategy };
+
+        self.persistence.create_player(player_id, room.id, seat, player.name.clone(), String::new(), player.controller).await?;
+
+        Ok((room, player_id, seat))
     }
 
     pub async fn join_room(
@@ -96,7 +127,7 @@ impl RoomService {
         let token_hash = self.hash_token(&token)?;
 
         let player = crate::domain::player::Player::new(player_id, seat, player_name);
-        self.persistence.create_player(player_id, room.id, seat, player.name.clone(), token_hash).await?;
+        self.persistence.create_player(player_id, room.id, seat, player.name.clone(), token_hash, player.controller).await?;
 
         Ok((room, player_id, seat, token))
     }

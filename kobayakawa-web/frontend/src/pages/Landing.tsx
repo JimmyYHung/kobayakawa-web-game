@@ -48,9 +48,7 @@ export default function Landing() {
     setJoining(true);
 
     try {
-      const response = await roomApi.joinByCode(joinCode.trim().toUpperCase(), {
-        player_name: joinName.trim(),
-      });
+      const response = await roomApi.joinByCode(joinCode.trim().toUpperCase(), joinName.trim());
 
       setAuth({
         id: response.player_id,

@@ -1,25 +1,92 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { gameApi, GameStateResponse, GameAction, BetDecision } from '../api/client';
+import type { GameState } from '../state/gameStore';
+import { gameApi, GameAction, BetDecision, GameStateResponse } from '../api/client';
 import { useAuthStore } from '../state/authStore';
-import { useGameStore, useCurrentPlayer, usePlayersInOrder, useFightingPlayers, useCurrentActor } from '../state/gameStore';
+import {
+  useGameStore,
+  useCurrentPlayer,
+  usePlayersInOrder,
+  useAiPhase,
+  useAiThinkingPlayer,
+  useIsAiActive,
+} from '../state/gameStore';
 import { useWebSocket } from '../ws/client';
+
+function toGameState(s: GameStateResponse): GameState {
+  const players = s.players.map((p) => {
+    return {
+      id: String(p.id),
+      seat: p.seat,
+      name: p.name,
+      connected: p.connected,
+      coins: p.coins,
+      hand: p.hand,
+      pendingDraw: p.pending_draw,
+      discarded: [...p.discarded],
+      hasActed: p.has_acted,
+      bet: p.bet,
+      roundsWon: p.rounds_won,
+      isReady: p.is_ready,
+      controller: p.controller,
+    };
+  });
+
+  return {
+    gameId: String(s.game_id),
+    roomId: String(s.room_id),
+    phase: s.phase as GameState['phase'],
+    flowState: s.flow_state as GameState['flowState'],
+    round: s.round,
+    deckCount: s.deck_count,
+    discardPile: [...s.discard_pile],
+    kobayakawa: s.kobayakawa,
+    pot: s.pot,
+    roundBets: s.round_bets,
+    currentActor: s.current_actor,
+    currentBettor: s.current_bettor,
+    startingPlayer: s.starting_player,
+    winner: s.winner,
+    finalWinner: s.final_winner,
+    players,
+    isMyTurn: s.is_my_turn,
+    canBet: s.can_bet,
+    betCost: s.bet_cost,
+  };
+}
 
 export default function GameRoom() {
   const { gameId } = useParams<{ gameId: string }>();
   const navigate = useNavigate();
-  const { playerId, roomId, token, clearAuth } = useAuthStore();
-  const { connect, disconnect, send, on, isConnected } = useWebSocket();
+  const { playerId, roomId, token } = useAuthStore();
+  const { connect, disconnect, on } = useWebSocket();
   const game = useGameStore((state) => state.game);
   const pendingDraw = useGameStore((state) => state.pendingDrawCard);
   const currentPlayer = useCurrentPlayer();
   const playersInOrder = usePlayersInOrder();
-  const fightingPlayers = useFightingPlayers();
-  const currentActor = useCurrentActor();
+  const aiPhase = useAiPhase();
+  const aiThinkingPlayer = useAiThinkingPlayer();
+  const isAiActive = useIsAiActive();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showReplay, setShowReplay] = useState(false);
-  const [replayData, setReplayData] = useState<{ winner: string | null; details: any } | null>(null);
+  const [replayData, setReplayData] = useState<{ winner: string | null; details: Record<string, unknown> } | null>(null);
+
+  // Keep the derived AI overlay in sync with the authoritative server state.
+  useEffect(() => {
+    if (!game) return;
+    const flow = game.flowState;
+    let phase: 'player_turn' | 'ai_thinking' | 'ai_acting' | 'game_over' = 'player_turn';
+    let thinkingPlayer: string | null = null;
+    if (flow === 'ai_thinking' || flow === 'ai_acting') {
+      phase = flow;
+      thinkingPlayer =
+        game.phase === 'action' ? game.currentActor : game.currentBettor;
+    } else if (flow === 'game_over' || game.phase === 'finished') {
+      phase = 'game_over';
+    }
+    useGameStore.getState().setAiState(phase, thinkingPlayer);
+  }, [game]);
 
   // Fetch initial game state
   useEffect(() => {
@@ -33,7 +100,7 @@ export default function GameRoom() {
     const fetchState = async () => {
       try {
         const state = await gameApi.getState(gameId, playerId);
-        useGameStore.getState().setGame(state);
+        useGameStore.getState().setGame(toGameState(state));
       } catch (err) {
         setError(err instanceof Error ? err.message : '載入遊戲失敗');
       } finally {
@@ -45,20 +112,20 @@ export default function GameRoom() {
 
     // Subscribe to WebSocket events
     const unsubState = on('state_updated', (msg) => {
-      useGameStore.getState().setGame(msg.visible_state);
+      useGameStore.getState().setGame(toGameState(msg.visible_state as GameStateResponse));
     });
 
     const unsubPhase = on('phase_changed', (msg) => {
-      useGameStore.getState().updateGame({ phase: msg.phase as any, round: msg.round });
+      useGameStore.getState().updateGame({ phase: msg.phase as GameState['phase'], round: msg.round as number });
     });
 
     const unsubTurn = on('turn_changed', (msg) => {
-      useGameStore.getState().updateGame({ currentActor: msg.current_actor });
+      useGameStore.getState().updateGame({ currentActor: msg.current_actor as string | null });
     });
 
     const unsubCardDrawn = on('card_drawn', (msg) => {
       if (msg.visible_to === playerId && msg.card !== null) {
-        useGameStore.getState().setPendingDraw(msg.card);
+        useGameStore.getState().setPendingDraw(msg.card as number);
       }
     });
 
@@ -68,13 +135,13 @@ export default function GameRoom() {
 
     const unsubRoundResolved = on('round_resolved', (msg) => {
       useGameStore.getState().setPendingDraw(null);
-      setReplayData({ winner: msg.winner, details: msg.details });
+      setReplayData({ winner: msg.winner as string | null, details: msg.details as Record<string, unknown> });
       setShowReplay(true);
       setTimeout(() => setShowReplay(false), 3000);
     });
 
     const unsubGameFinished = on('game_finished', (msg) => {
-      setReplayData({ winner: msg.winner, details: { final_scores: msg.final_scores } });
+      setReplayData({ winner: msg.winner as string | null, details: { final_scores: msg.final_scores } as Record<string, unknown> });
       setShowReplay(true);
     });
 
@@ -98,6 +165,11 @@ export default function GameRoom() {
 
   const handleAction = useCallback(async (action: GameAction) => {
     if (!gameId || !playerId) return;
+    // Reject human input while an AI is resolving its turn.
+    if (isAiActive) {
+      setError('AI 思考中，請稍候');
+      return;
+    }
     try {
       await gameApi.action(gameId, playerId, {
         request_id: crypto.randomUUID(),
@@ -106,10 +178,14 @@ export default function GameRoom() {
     } catch (err) {
       setError(err instanceof Error ? err.message : '行動失敗');
     }
-  }, [gameId, playerId]);
+  }, [gameId, playerId, isAiActive]);
 
   const handleBet = useCallback(async (decision: BetDecision) => {
     if (!gameId || !playerId) return;
+    if (isAiActive) {
+      setError('AI 思考中，請稍候');
+      return;
+    }
     try {
       await gameApi.bet(gameId, playerId, {
         request_id: crypto.randomUUID(),
@@ -118,7 +194,7 @@ export default function GameRoom() {
     } catch (err) {
       setError(err instanceof Error ? err.message : '下注失敗');
     }
-  }, [gameId, playerId]);
+  }, [gameId, playerId, isAiActive]);
 
   const handleNewGame = () => {
     if (!roomId) return;
@@ -148,8 +224,8 @@ export default function GameRoom() {
     );
   }
 
-  const isMyTurn = game.isMyTurn && game.phase === 'action';
-  const canBet = game.canBet && game.phase === 'betting';
+  const isMyTurn = game.isMyTurn && game.phase === 'action' && aiPhase === 'player_turn';
+  const canBet = game.canBet && game.phase === 'betting' && aiPhase === 'player_turn';
   const isFinished = game.phase === 'finished';
 
   return (
@@ -161,10 +237,24 @@ export default function GameRoom() {
         </div>
       )}
 
+      {/* AI thinking indicator */}
+      {isAiActive && aiThinkingPlayer && (
+        <div className="card mb-4" style={{ borderColor: 'var(--color-warning)', background: '#fffdf2', textAlign: 'center' }}>
+          <p style={{ color: 'var(--color-warning)', fontWeight: '700', margin: 0 }}>
+            🤖 AI 思考中…（{aiThinkingPlayer}）
+          </p>
+        </div>
+      )}
+
       {/* Round & Phase Indicator */}
       <div className="round-indicator">
         <span className="round-badge">第 {game.round} / 7 回合</span>
         <span className="phase-badge">{getPhaseLabel(game.phase)}</span>
+        {aiPhase !== 'player_turn' && (
+          <span className="phase-badge" style={{ background: 'var(--color-warning)', color: '#000' }}>
+            {aiPhase === 'ai_thinking' ? 'AI 思考中' : 'AI 行動中'}
+          </span>
+        )}
       </div>
 
       {/* Game Table */}
@@ -175,7 +265,7 @@ export default function GameRoom() {
             <p className="pot-label">中央獎池</p>
             <p className="pot-value">{game.pot} 金幣</p>
           </div>
-          
+
           {game.kobayakawa !== null && (
             <div style={{ marginTop: '16px' }}>
               <p className="pot-label" style={{ color: 'var(--color-gold-dark)' }}>小早川</p>
@@ -196,10 +286,9 @@ export default function GameRoom() {
               player={player}
               isCurrentPlayer={player.id === playerId}
               isCurrentActor={game.currentActor === player.id}
-              isMyTurn={isMyTurn}
+              isCurrentBettor={game.currentBettor === player.id}
               gamePhase={game.phase}
               pendingDraw={pendingDraw}
-              kobayakawa={game.kobayakawa}
               onAction={handleAction}
               onBet={handleBet}
             />
@@ -246,7 +335,11 @@ export default function GameRoom() {
         {/* Betting Buttons */}
         {canBet && currentPlayer && (
           <div className="action-buttons">
-            {currentPlayer.canBet ? (
+            {currentPlayer.bet === 'fight' ? (
+              <button className="btn btn-secondary" disabled>
+                已參戰
+              </button>
+            ) : (
               <>
                 <button
                   className="btn btn-gold"
@@ -261,10 +354,6 @@ export default function GameRoom() {
                   棄權
                 </button>
               </>
-            ) : (
-              <button className="btn btn-secondary" disabled>
-                金幣不足，無法參戰
-              </button>
             )}
           </div>
         )}
@@ -287,21 +376,22 @@ export default function GameRoom() {
             </h3>
             {replayData.winner && (
               <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-                <p>贏家：{replayData.details?.winner_seat ? `玩家 ${replayData.details.winner_seat}` : '未知'}</p>
-                <p>手牌：{replayData.details?.winner_hand} → 有效值：{replayData.details?.winner_effective}</p>
-                <p>獲得：{replayData.details?.pot_awarded} 金幣</p>
+                <p>贏家：{String(replayData.details.winner_seat ?? '未知')}</p>
+                <p>
+                  手牌：{String(replayData.details.winner_hand ?? '')} →
+                  有效值：{String(replayData.details.winner_effective ?? '')}
+                </p>
+                <p>獲得：{String(replayData.details.pot_awarded ?? 0)} 金幣</p>
               </div>
             )}
-            {replayData.details?.final_scores && (
-              <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-                <h4>最終排名</h4>
-                {replayData.details.final_scores.map((p: any, i: number) => (
-                  <p key={p.id} style={{ fontWeight: i === 0 ? '700' : '400' }}>
-                    {i + 1}. {p.name} - {p.coins} 金幣
-                  </p>
-                ))}
-              </div>
-            )}
+            {(replayData.details.final_scores as unknown[]).map((p: unknown, i: number) => {
+              const pp = p as Record<string, unknown>;
+              return (
+                <p key={String(pp.id)} style={{ fontWeight: i === 0 ? '700' : '400' }}>
+                  {i + 1}. {String(pp.name)} - {Number(pp.coins)} 金幣
+                </p>
+              );
+            })}
             <button className="btn btn-primary w-full mt-4" onClick={() => setShowReplay(false)}>
               繼續
             </button>
@@ -317,7 +407,7 @@ export default function GameRoom() {
             <div style={{ textAlign: 'center', marginBottom: '24px' }}>
               {game.finalWinner ? (
                 <p style={{ fontSize: '24px', fontWeight: '700', color: 'var(--color-primary)' }}>
-                  🏆 {playersInOrder.find(p => p.id === game.finalWinner)?.name} 獲勝！
+                  🏆 {playersInOrder.find((p) => p.id === game.finalWinner)?.name} 獲勝！
                 </p>
               ) : (
                 <p style={{ fontSize: '24px', fontWeight: '700', color: 'var(--color-primary)' }}>
@@ -328,6 +418,7 @@ export default function GameRoom() {
             <div style={{ marginBottom: '24px' }}>
               <h4>最終排名</h4>
               {playersInOrder
+                .slice()
                 .sort((a, b) => b.coins - a.coins)
                 .map((p, i) => (
                   <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px', borderBottom: '1px solid var(--color-border)' }}>
@@ -360,13 +451,13 @@ interface PlayerAreaProps {
     bet: 'fight' | 'pass' | null;
     roundsWon: number;
     isReady: boolean;
+    controller: 'human' | 'ai';
   };
   isCurrentPlayer: boolean;
   isCurrentActor: boolean;
-  isMyTurn: boolean;
+  isCurrentBettor: boolean;
   gamePhase: string;
   pendingDraw: number | null;
-  kobayakawa: number | null;
   onAction: (action: GameAction) => void;
   onBet: (decision: BetDecision) => void;
 }
@@ -375,23 +466,22 @@ function PlayerArea({
   player,
   isCurrentPlayer,
   isCurrentActor,
-  isMyTurn,
+  isCurrentBettor,
   gamePhase,
   pendingDraw,
-  kobayakawa,
 }: PlayerAreaProps) {
   const showHand = isCurrentPlayer || gamePhase === 'reveal' || gamePhase === 'resolution' || gamePhase === 'roundEnd' || gamePhase === 'finished';
   const showBet = gamePhase === 'reveal' || gamePhase === 'resolution' || gamePhase === 'roundEnd' || gamePhase === 'finished' || isCurrentPlayer;
 
   return (
     <div
-      className={`player-area ${isCurrentActor ? 'current-turn' : ''} ${player.hasActed ? 'acted' : ''}`}
+      className={`player-area ${isCurrentActor || isCurrentBettor ? 'current-turn' : ''} ${player.hasActed ? 'acted' : ''} ${player.controller === 'ai' ? 'ai-player' : ''}`}
       style={{
         opacity: player.connected ? 1 : 0.6,
-        borderColor: isCurrentActor ? 'var(--color-gold)' : player.hasActed ? 'var(--color-success)' : 'var(--color-border)',
+        borderColor: (isCurrentActor || isCurrentBettor) ? 'var(--color-gold)' : player.hasActed ? 'var(--color-success)' : 'var(--color-border)',
       }}
     >
-      <div className="player-name">{player.name} {player.seat === 1 && '👑'}</div>
+      <div className="player-name">{player.name} {player.seat === 1 && '👑'} {player.controller === 'ai' && '🤖'}</div>
       
       <div className="player-coins">
         <span className="coin-icon" />

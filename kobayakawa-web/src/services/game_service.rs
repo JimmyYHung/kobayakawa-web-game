@@ -1,8 +1,9 @@
-use crate::domain::action::Action;
+use crate::domain::action::{Action, Keep};
+use crate::domain::ai::{self, AiStrategy, GameStateSnapshot, LegalAction, LegalBet};
 use crate::domain::event::GameEvent;
 use crate::domain::game::Game;
-use crate::domain::phase::Phase;
-use crate::domain::player::{BetDecision, Player};
+use crate::domain::phase::{FlowState, Phase};
+use crate::domain::player::{BetDecision, Player, PlayerController};
 use crate::domain::rules::Rules;
 use crate::repositories::game_repository::GameRepository;
 use crate::repositories::room_repository::RoomRepository;
@@ -10,8 +11,10 @@ use crate::services::persistence::PersistenceService;
 use thiserror::Error;
 use chrono::Utc;
 use std::collections::HashMap;
-use std::sync::Arc;
-use tokio::sync::Mutex;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 #[derive(Debug, Error)]
@@ -44,12 +47,66 @@ pub enum GameServiceError {
     Internal(String),
 }
 
+/// Binds AI scheduling to a single game instance / lifetime.
+///
+/// Every scheduled AI turn is a `JoinHandle` keyed by `game_id`. Calling
+/// `cancel` (restart / mode change / unmount) aborts the in-flight handle so
+/// no stale AI task can mutate game state after the game has moved on.
+#[derive(Clone, Default)]
+pub struct AiScheduler {
+    handles: Arc<Mutex<HashMap<Uuid, JoinHandle<()>>>>,
+}
+
+impl AiScheduler {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Cancel any pending AI scheduling for a game (restart / mode change /
+    /// unmount). Safe to call when nothing is scheduled.
+    pub fn cancel(&self, game_id: Uuid) {
+        if let Some(handle) = self.handles.lock().unwrap().remove(&game_id) {
+            handle.abort();
+        }
+    }
+
+    /// Cancel all scheduled AI turns (e.g. server shutdown).
+    pub fn cancel_all(&self) {
+        for (_, handle) in self.handles.lock().unwrap().drain() {
+            handle.abort();
+        }
+    }
+
+    /// Schedule `future` to run after `delay`, bound to `game_id`. Any
+    /// previously scheduled work for the same game is cancelled first.
+    pub fn spawn<F>(&self, game_id: Uuid, delay: Duration, future: F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        self.cancel(game_id);
+        let handles = self.handles.clone();
+        let handle = tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            future.await;
+            let _ = handles.lock().map(|mut m| m.remove(&game_id));
+        });
+        self.handles.lock().unwrap().insert(game_id, handle);
+    }
+
+    pub fn scheduled_count(&self) -> usize {
+        self.handles.lock().map(|m| m.len()).unwrap_or(0)
+    }
+}
+
 #[derive(Clone)]
 pub struct GameService {
     game_repo: GameRepository,
     room_repo: RoomRepository,
     persistence: PersistenceService,
-    ai_generations: Arc<Mutex<HashMap<Uuid, u64>>>,
+    /// Bound to game instance; aborted on restart/modeChange/unmount.
+    ai_scheduler: AiScheduler,
+    ai_strategy: Arc<dyn AiStrategy>,
+    ai_delay: Duration,
 }
 
 impl GameService {
@@ -58,12 +115,35 @@ impl GameService {
         room_repo: RoomRepository,
         persistence: PersistenceService,
     ) -> Self {
+        Self::with_strategy(
+            game_repo,
+            room_repo,
+            persistence,
+            Arc::new(ai::HeuristicStrategy),
+            Duration::from_millis(600),
+        )
+    }
+
+    /// Inject strategy / delay for testing and future per-game configuration.
+    pub fn with_strategy(
+        game_repo: GameRepository,
+        room_repo: RoomRepository,
+        persistence: PersistenceService,
+        strategy: Arc<dyn AiStrategy>,
+        delay: Duration,
+    ) -> Self {
         Self {
             game_repo,
             room_repo,
             persistence,
-            ai_generations: Arc::new(Mutex::new(HashMap::new())),
+            ai_scheduler: AiScheduler::new(),
+            ai_strategy: strategy,
+            ai_delay: delay,
         }
+    }
+
+    pub fn ai_scheduler(&self) -> &AiScheduler {
+        &self.ai_scheduler
     }
 
     pub async fn create_game(&self, room_id: Uuid) -> Result<Game, GameServiceError> {
@@ -74,14 +154,15 @@ impl GameService {
         let domain_players: Vec<Player> = players.into_iter().map(|p| {
             let mut player = Player::new(p.id, p.seat, p.name);
             player.is_ready = p.is_ready;
+            player.controller = p.controller;
             player
         }).collect();
 
         let mut game = Game::new(room_id, domain_players);
-        
+
         // Setup game (deal cards, etc.)
         let events = Rules::setup_game(&mut game, None);
-        
+
         // Save initial game state
         self.persistence.save_game(&game).await?;
         for event in &events {
@@ -94,6 +175,13 @@ impl GameService {
         updated_room.updated_at = Utc::now();
         self.room_repo.update(&updated_room).await?;
 
+        // If the starting player is an AI, schedule its turn.
+        if let Some(actor) = game.current_actor {
+            if self.is_ai(&game, actor) {
+                self.schedule_ai_turn(game.id);
+            }
+        }
+
         Ok(game)
     }
 
@@ -105,106 +193,111 @@ impl GameService {
         Ok(self.game_repo.get_by_room(room_id).await?)
     }
 
-    /// Cancel any pending AI scheduling for a game (restart/mode change/unmount).
-    pub async fn cancel_ai(&self, game_id: Uuid) {
-        let mut g = self.ai_generations.lock().await;
-        if let Some(v) = g.get_mut(&game_id) {
-            *v = v.wrapping_add(1);
-        }
+    /// Cancel any pending AI scheduling for a game (restart / mode change /
+    /// unmount).
+    pub fn cancel_ai(&self, game_id: Uuid) {
+        self.ai_scheduler.cancel(game_id);
     }
 
-    /// Schedule an AI turn with a generation token; returns immediately.
-    /// The spawned task checks the generation before acting.
+    /// Cancel all AI scheduling (server shutdown).
+    pub fn cancel_all_ai(&self) {
+        self.ai_scheduler.cancel_all();
+    }
+
+    /// Schedule an AI turn after the configured delay.
     pub fn schedule_ai_turn(&self, game_id: Uuid) {
-        let gens = self.ai_generations.clone();
         let svc = self.clone();
-        tokio::spawn(async move {
-            // register generation
-            let gen = {
-                let mut g = gens.lock().await;
-                let v = g.entry(game_id).or_insert(0);
-                *v
-            };
-            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-            // check generation still valid
-            {
-                let g = gens.lock().await;
-                if g.get(&game_id).copied().unwrap_or(0) != gen {
-                    return; // cancelled
-                }
-            }
-            let _ = svc.auto_act_if_ai(game_id, &crate::domain::ai::HeuristicStrategy).await;
+        self.ai_scheduler.spawn(game_id, self.ai_delay, async move {
+            let _ = svc.auto_act_if_ai(game_id).await;
         });
     }
 
-    /// Run one AI turn synchronously if the current actor is an AI.
+    fn is_ai(&self, game: &Game, player_id: Uuid) -> bool {
+        game.get_player(player_id).map(|p| p.controller.is_ai()).unwrap_or(false)
+    }
+
+    /// Run one AI turn synchronously if the current actor/bettor is an AI.
+    /// Handles both Action-phase moves and Betting-phase decisions.
     pub async fn auto_act_if_ai(
         &self,
         game_id: Uuid,
-        strategy: &dyn crate::domain::ai::AiStrategy,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
         let mut game = match self.game_repo.get(game_id).await? {
             Some(g) => g,
             None => return Ok(vec![]),
         };
 
-        let actor_id = match game.current_actor {
-            Some(id) => id,
-            None => return Ok(vec![]),
-        };
-
-        let is_ai = game.get_player(actor_id).map(|p| p.controller.is_ai()).unwrap_or(false);
-        if !is_ai {
+        let is_action_phase = game.phase == Phase::Action;
+        let is_betting_phase = game.phase == Phase::Betting;
+        if !is_action_phase && !is_betting_phase {
             return Ok(vec![]);
         }
 
+        // Determine the current AI actor.
+        let actor_id = if is_action_phase {
+            game.current_actor
+        } else {
+            game.current_bettor
+        };
+        let actor_id = match actor_id {
+            Some(id) => id,
+            None => return Ok(vec![]),
+        };
+        if !self.is_ai(&game, actor_id) {
+            return Ok(vec![]);
+        }
+
+        // FlowState: AI_THINKING -> AI_ACTING.
+        self.set_flow_state(&mut game, FlowState::AiThinking).await?;
+
         let self_player = game.get_player(actor_id).unwrap();
-        let snapshot = crate::domain::ai::GameStateSnapshot {
-            game_id,
-            phase: game.phase,
-            round: game.round,
-            kobayakawa: game.kobayakawa.map(|c| c.value() as i32),
-            pot: game.pot,
-            self_player_id: actor_id,
-            self_hand: self_player.hand.map(|c| c.value() as i32),
-            self_pending_draw: self_player.pending_draw.map(|c| c.value() as i32),
-            self_coins: self_player.coins,
-            players: game.players.iter().map(|p| crate::domain::ai::AiPlayerView {
-                id: p.id,
-                seat: p.seat,
-                coins: p.coins,
-                has_acted: p.has_acted,
-                bet: p.bet,
-                is_ai: p.controller.is_ai(),
-                hand_visible: if p.id == actor_id { p.hand.map(|c| c.value() as i32) } else { None },
-            }).collect(),
+        let snapshot = self.build_snapshot(&game, actor_id);
+
+        let events = if is_action_phase {
+            let legal = self.legal_actions(&game, actor_id);
+            let chosen = self.ai_strategy.choose_action(&snapshot, &legal);
+            crate::ai_debug!("strategy={} actor={} legal={:?} chosen={:?}",
+                self.ai_strategy.name(), actor_id, legal, chosen);
+            let action = match chosen {
+                LegalAction::DrawAndDiscardFirst => Action::draw_first_step(),
+                LegalAction::DrawAndDiscardKeepHand => Action::draw_second_step(Keep::Hand),
+                LegalAction::DrawAndDiscardKeepDrawn => Action::draw_second_step(Keep::Drawn),
+                LegalAction::ReplaceKobayakawa => Action::ReplaceKobayakawa,
+            };
+            self.set_flow_state(&mut game, FlowState::AiActing).await?;
+            Rules::process_action(&mut game, actor_id, action)?
+        } else {
+            let legal = self.legal_bets(&game, actor_id);
+            let chosen = self.ai_strategy.choose_bet(&snapshot, &legal);
+            crate::ai_debug!("strategy={} actor={} legal={:?} chosen={:?}",
+                self.ai_strategy.name(), actor_id, legal, chosen);
+            self.set_flow_state(&mut game, FlowState::AiActing).await?;
+            Rules::process_bet(&mut game, actor_id, chosen)?
         };
 
-        let legal = vec![crate::domain::ai::LegalAction::DrawAndDiscardFirst];
-        if std::env::var("AI_DEBUG").is_ok() {
-            eprintln!("[AI_DEBUG] strategy={} legal={:?} hand={:?} pending={:?}",
-                strategy.name(), legal, snapshot.self_hand, snapshot.self_pending_draw);
-        }
-        let chosen = strategy.choose_action(&snapshot, &legal);
-        if std::env::var("AI_DEBUG").is_ok() {
-            eprintln!("[AI_DEBUG] chosen={:?}", chosen);
-        }
-
-        let action = match chosen {
-            crate::domain::ai::LegalAction::DrawAndDiscardFirst => Action::draw_first_step(),
-            crate::domain::ai::LegalAction::DrawAndDiscardKeepHand => Action::draw_second_step(crate::domain::action::Keep::Hand),
-            crate::domain::ai::LegalAction::DrawAndDiscardKeepDrawn => Action::draw_second_step(crate::domain::action::Keep::Drawn),
-            crate::domain::ai::LegalAction::ReplaceKobayakawa => Action::ReplaceKobayakawa,
-        };
-
-        let events = Rules::process_action(&mut game, actor_id, action)?;
         self.persistence.save_game(&game).await?;
         for event in &events {
             self.persistence.save_event(event).await?;
         }
+
+        // If the next actor/bettor is still an AI, schedule it so multiple AIs
+        // act in sequence with a visible delay between each.
+        let next_actor = if is_action_phase { game.current_actor } else { game.current_bettor };
+        if let Some(next) = next_actor {
+            if self.is_ai(&game, next) {
+                self.schedule_ai_turn(game.id);
+            } else {
+                self.set_flow_state(&mut game, FlowState::PlayerTurn).await?;
+            }
+        } else {
+            self.set_flow_state(&mut game, FlowState::PlayerTurn).await?;
+        }
+
         Ok(events)
     }
 
+    /// Process a human (or AI-triggered) action. After the rules engine runs,
+    /// if the next actor is an AI, schedule its turn automatically.
     pub async fn process_action(
         &self,
         game_id: Uuid,
@@ -214,20 +307,19 @@ impl GameService {
         let mut game = self.game_repo.get(game_id).await?
             .ok_or(GameServiceError::NotFound)?;
 
-        // Verify player is in game
         if game.get_player(player_id).is_none() {
             return Err(GameServiceError::PlayerNotInGame);
         }
 
-        // Process action through rules
         let events = Rules::process_action(&mut game, player_id, action)?;
 
-        // Save game state and events
         self.persistence.save_game(&game).await?;
         for event in &events {
             self.persistence.save_event(event).await?;
         }
 
+        // Hand off to AI if needed.
+        self.post_action_handoff(&game).await?;
         Ok(events)
     }
 
@@ -251,12 +343,35 @@ impl GameService {
             self.persistence.save_event(event).await?;
         }
 
+        self.post_action_handoff(&game).await?;
         Ok(events)
+    }
+
+    /// After a human or AI action, if the next actor/bettor is an AI, schedule
+    /// its turn; otherwise reset flow state to PlayerTurn.
+    async fn post_action_handoff(&self, game: &Game) -> Result<(), GameServiceError> {
+        let next_is_ai = match game.phase {
+            Phase::Action => game.current_actor.map(|id| self.is_ai(game, id)).unwrap_or(false),
+            Phase::Betting => game.current_bettor.map(|id| self.is_ai(game, id)).unwrap_or(false),
+            _ => false,
+        };
+        if next_is_ai {
+            self.schedule_ai_turn(game.id);
+        } else {
+            // Reload to mutate (we only have &game here).
+            let mut g = self.game_repo.get(game.id).await?
+                .ok_or(GameServiceError::NotFound)?;
+            self.set_flow_state(&mut g, FlowState::PlayerTurn).await?;
+        }
+        Ok(())
     }
 
     pub async fn resolve_round(&self, game_id: Uuid) -> Result<Vec<GameEvent>, GameServiceError> {
         let mut game = self.game_repo.get(game_id).await?
             .ok_or(GameServiceError::NotFound)?;
+
+        // Cancel any pending AI before round resolution.
+        self.ai_scheduler.cancel(game_id);
 
         let events = Rules::resolve_round(&mut game)?;
 
@@ -322,6 +437,39 @@ impl GameService {
         Ok(events)
     }
 
+    /// Set a player's controller (Human or AI). Aborts any pending AI for the
+    /// game so a mode change cannot leave a stale task.
+    pub async fn set_player_controller(
+        &self,
+        game_id: Uuid,
+        player_id: Uuid,
+        controller: PlayerController,
+    ) -> Result<(), GameServiceError> {
+        let mut game = self.game_repo.get(game_id).await?
+            .ok_or(GameServiceError::NotFound)?;
+
+        let player = game.get_player_mut(player_id)
+            .ok_or(GameServiceError::PlayerNotInGame)?;
+        player.controller = controller;
+
+        self.persistence.save_game(&game).await?;
+
+        // A mode change invalidates any scheduled AI work.
+        self.ai_scheduler.cancel(game_id);
+
+        // If it's now an AI's turn, schedule it.
+        let is_turn = match game.phase {
+            Phase::Action => game.current_actor == Some(player_id),
+            Phase::Betting => game.current_bettor == Some(player_id),
+            _ => false,
+        };
+        if is_turn && controller.is_ai() {
+            self.schedule_ai_turn(game.id);
+        }
+
+        Ok(())
+    }
+
     pub async fn get_visible_state(&self, game_id: Uuid, player_id: Uuid) -> Result<Option<serde_json::Value>, GameServiceError> {
         let game = self.game_repo.get(game_id).await?
             .ok_or(GameServiceError::NotFound)?;
@@ -335,7 +483,7 @@ impl GameService {
     }
 
     fn build_visible_state(&self, game: &Game, player_id: Uuid) -> serde_json::Value {
-        
+
         let players: Vec<serde_json::Value> = game.players.iter().map(|p| {
             let mut obj = serde_json::json!({
                 "id": p.id,
@@ -347,6 +495,10 @@ impl GameService {
                 "discarded": p.discarded.iter().map(|c| c.value()).collect::<Vec<_>>(),
                 "rounds_won": p.rounds_won,
                 "is_ready": p.is_ready,
+                "controller": match p.controller {
+                    PlayerController::Human => "human",
+                    PlayerController::Ai { .. } => "ai",
+                },
             });
 
             // Only show hand to owner
@@ -374,6 +526,7 @@ impl GameService {
             "game_id": game.id,
             "room_id": game.room_id,
             "phase": game.phase,
+            "flow_state": game.flow_state,
             "round": game.round,
             "deck_count": game.deck.len(),
             "discard_pile": game.discard_pile.iter().map(|c| c.value()).collect::<Vec<_>>(),
@@ -381,12 +534,13 @@ impl GameService {
             "pot": game.pot,
             "round_bets": game.round_bets,
             "current_actor": game.current_actor,
+            "current_bettor": game.current_bettor,
             "starting_player": game.starting_player,
             "winner": game.winner,
             "final_winner": game.final_winner,
             "players": players,
             "is_my_turn": game.current_actor == Some(player_id) && game.phase == Phase::Action,
-            "can_bet": game.phase == Phase::Betting,
+            "can_bet": game.current_bettor == Some(player_id) && game.phase == Phase::Betting,
             "bet_cost": game.bet_cost(),
         })
     }
@@ -400,6 +554,84 @@ impl GameService {
         }
 
         Ok(self.persistence.get_events(game_id).await?)
+    }
+
+    // ---- private helpers -------------------------------------------------
+
+    async fn set_flow_state(&self, game: &mut Game, state: FlowState) -> Result<(), GameServiceError> {
+        game.flow_state = state;
+        game.updated_at = Utc::now();
+        self.persistence.save_game(game).await?;
+        Ok(())
+    }
+
+    fn build_snapshot(&self, game: &Game, actor_id: Uuid) -> GameStateSnapshot {
+        let self_player = game.get_player(actor_id).unwrap();
+        let bets: Vec<(Uuid, BetDecision)> = game.players.iter()
+            .filter_map(|p| p.bet.map(|b| (p.id, b)))
+            .collect();
+        ai::GameStateSnapshot {
+            game_id: game.id,
+            phase: game.phase,
+            round: game.round,
+            kobayakawa: game.kobayakawa.map(|c| c.value() as i32),
+            pot: game.pot,
+            is_betting: game.phase == Phase::Betting,
+            current_bettor: game.current_bettor,
+            bets,
+            self_player_id: actor_id,
+            self_hand: self_player.hand.map(|c| c.value() as i32),
+            self_pending_draw: self_player.pending_draw.map(|c| c.value() as i32),
+            self_bet: self_player.bet,
+            self_coins: self_player.coins,
+            players: game.players.iter().map(|p| ai::AiPlayerView {
+                id: p.id,
+                seat: p.seat,
+                coins: p.coins,
+                has_acted: p.has_acted,
+                bet: p.bet,
+                is_ai: p.controller.is_ai(),
+                hand_visible: if p.id == actor_id { p.hand.map(|c| c.value() as i32) } else { None },
+            }).collect(),
+        }
+    }
+
+    fn legal_actions(&self, game: &Game, actor_id: Uuid) -> Vec<LegalAction> {
+        // Mirror Rules::process_action validity for the Action phase.
+        let player = match game.get_player(actor_id) {
+            Some(p) => p,
+            None => return vec![],
+        };
+        let mut legal = Vec::new();
+
+        // Draw first step is legal unless the player already acted and is not
+        // resolving a pending draw.
+        if !player.has_acted || player.pending_draw.is_some() {
+            legal.push(LegalAction::DrawAndDiscardFirst);
+        }
+        // Keep steps are only legal when there is a pending draw.
+        if player.pending_draw.is_some() {
+            legal.push(LegalAction::DrawAndDiscardKeepHand);
+            legal.push(LegalAction::DrawAndDiscardKeepDrawn);
+        }
+        // Replace kobayakawa is legal if the player hasn't acted yet (it
+        // counts as their action for the round).
+        if !player.has_acted {
+            legal.push(LegalAction::ReplaceKobayakawa);
+        }
+
+        legal
+    }
+
+    fn legal_bets(&self, game: &Game, actor_id: Uuid) -> Vec<LegalBet> {
+        let mut legal = vec![LegalBet::Pass];
+        if let Some(p) = game.get_player(actor_id) {
+            let cost = game.bet_cost();
+            if p.coins >= cost || (game.is_round_7() && p.coins == 1 && cost == 2) {
+                legal.push(LegalBet::Fight);
+            }
+        }
+        legal
     }
 }
 
@@ -418,18 +650,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_create_game() {
-        let pool = setup_test_db().await;
-        let persistence = PersistenceService::new(pool);
-        let game_repo = GameRepository::new(persistence.clone());
-        let room_repo = RoomRepository::new(persistence.clone());
-        let service = GameService::new(game_repo, room_repo, persistence);
+    async fn test_ai_strategy_choose_action() {
+        let s = ai::HeuristicStrategy;
+        let snap = ai::GameStateSnapshot {
+            game_id: Uuid::new_v4(),
+            phase: Phase::Action,
+            round: 1,
+            kobayakawa: Some(5),
+            pot: 0,
+            is_betting: false,
+            current_bettor: None,
+            bets: vec![],
+            self_player_id: Uuid::new_v4(),
+            self_hand: Some(3),
+            self_pending_draw: Some(9),
+            self_bet: None,
+            self_coins: 4,
+            players: vec![],
+        };
+        let d = s.choose_action(&snap, &[ai::LegalAction::DrawAndDiscardKeepHand, ai::LegalAction::DrawAndDiscardKeepDrawn]);
+        assert!(matches!(d, ai::LegalAction::DrawAndDiscardKeepDrawn));
+    }
 
-        // Create room and players through room_service
-        // For this test, we'll directly use persistence
-        let room_id = Uuid::new_v4();
-        
-        // We'd need to set up room and players first
-        // This is more of an integration test
+    #[tokio::test]
+    async fn test_ai_scheduler_cancel() {
+        let scheduler = AiScheduler::new();
+        let game_id = Uuid::new_v4();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        scheduler.spawn(game_id, Duration::from_millis(50), async move {
+            let _ = tx.send(());
+        });
+        // Cancel before it fires.
+        scheduler.cancel(game_id);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(rx.try_recv().is_err(), "cancelled AI task should not run");
+    }
+
+    #[tokio::test]
+    async fn test_ai_debug_toggle() {
+        ai::AiDebug::set_enabled(true);
+        assert!(ai::AiDebug::enabled());
+        ai::AiDebug::set_enabled(false);
     }
 }

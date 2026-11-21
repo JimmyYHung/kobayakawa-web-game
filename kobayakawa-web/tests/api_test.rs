@@ -120,10 +120,14 @@ async fn test_start_game() {
     let room_service = RoomService::new(room_repo, persistence);
 
     let (room, host_id, _) = room_service.create_room("Host".to_string(), 4).await.unwrap();
-    room_service.join_room(&room.code, "Player2".to_string()).await.unwrap();
-    room_service.join_room(&room.code, "Player3".to_string()).await.unwrap();
+    let (_, player2_id, _, _) = room_service.join_room(&room.code, "Player2".to_string()).await.unwrap();
+    let (_, player3_id, _, _) = room_service.join_room(&room.code, "Player3".to_string()).await.unwrap();
 
-    // Set all ready (would need to implement)
+    // Set all ready
+    room_service.set_ready(room.id, host_id, true).await.unwrap();
+    room_service.set_ready(room.id, player2_id, true).await.unwrap();
+    room_service.set_ready(room.id, player3_id, true).await.unwrap();
+
     // Start game
     let result = room_service.start_game(room.id, host_id).await;
     

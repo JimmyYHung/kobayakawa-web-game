@@ -1,5 +1,6 @@
 use crate::domain::event::GameEvent;
 use crate::domain::game::Game;
+use crate::domain::player::PlayerController;
 use crate::domain::room::{Room, RoomSettings, RoomStatus};
 use chrono::{DateTime, Utc};
 use sqlx::{SqlitePool, Row};
@@ -154,12 +155,13 @@ impl PersistenceService {
         seat: u8,
         name: String,
         token_hash: String,
+        controller: PlayerController,
     ) -> Result<(), PersistenceError> {
         let now = Utc::now();
         sqlx::query(
             r#"
-            INSERT INTO players (id, room_id, seat, name, token_hash, connected, joined_at, last_seen_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO players (id, room_id, seat, name, token_hash, controller, connected, joined_at, last_seen_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(player_id.to_string())
@@ -167,6 +169,10 @@ impl PersistenceService {
         .bind(seat as i64)
         .bind(&name)
         .bind(&token_hash)
+        .bind(match controller {
+            PlayerController::Human => "human",
+            PlayerController::Ai { .. } => "ai",
+        })
         .bind(true)
         .bind(now.to_rfc3339())
         .bind(now.to_rfc3339())
@@ -177,30 +183,34 @@ impl PersistenceService {
 
     pub async fn get_players(&self, room_id: Uuid) -> Result<Vec<PlayerInfo>, PersistenceError> {
         let rows = sqlx::query(
-            "SELECT id, room_id, seat, name, token_hash, connected, joined_at, last_seen_at, is_ready FROM players WHERE room_id = ? ORDER BY seat"
+            "SELECT id, room_id, seat, name, token_hash, controller, connected, joined_at, last_seen_at, is_ready FROM players WHERE room_id = ? ORDER BY seat"
         )
         .bind(room_id.to_string())
         .fetch_all(self.pool.as_ref())
         .await?;
 
-        let players = rows.into_iter().map(|row| PlayerInfo {
-            id: Uuid::parse_str(&row.get::<String, _>("id")).unwrap(),
-            room_id: Uuid::parse_str(&row.get::<String, _>("room_id")).unwrap(),
-            seat: row.get::<i64, _>("seat") as u8,
-            name: row.get("name"),
-            token_hash: row.get("token_hash"),
-            connected: row.get("connected"),
-            joined_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("joined_at")).unwrap().with_timezone(&Utc),
-            last_seen_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("last_seen_at")).unwrap().with_timezone(&Utc),
-            is_ready: row.get("is_ready"),
-        }).collect();
+                    let players = rows.into_iter().map(|row| PlayerInfo {
+                id: Uuid::parse_str(&row.get::<String, _>("id")).unwrap(),
+                room_id: Uuid::parse_str(&row.get::<String, _>("room_id")).unwrap(),
+                seat: row.get::<i64, _>("seat") as u8,
+                name: row.get("name"),
+                token_hash: row.get("token_hash"),
+                controller: match row.get::<Option<String>, _>("controller").as_deref() {
+                    Some("ai") => PlayerController::Ai { strategy: 0 },
+                    _ => PlayerController::Human,
+                },
+                connected: row.get("connected"),
+                joined_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("joined_at")).unwrap().with_timezone(&Utc),
+                last_seen_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("last_seen_at")).unwrap().with_timezone(&Utc),
+                is_ready: row.get("is_ready"),
+            }).collect();
 
         Ok(players)
     }
 
     pub async fn get_player(&self, player_id: Uuid) -> Result<Option<PlayerInfo>, PersistenceError> {
         let row = sqlx::query(
-            "SELECT id, room_id, seat, name, token_hash, connected, joined_at, last_seen_at, is_ready FROM players WHERE id = ?"
+            "SELECT id, room_id, seat, name, token_hash, controller, connected, joined_at, last_seen_at, is_ready FROM players WHERE id = ?"
         )
         .bind(player_id.to_string())
         .fetch_optional(self.pool.as_ref())
@@ -213,6 +223,10 @@ impl PersistenceService {
                 seat: row.get::<i64, _>("seat") as u8,
                 name: row.get("name"),
                 token_hash: row.get("token_hash"),
+                controller: match row.get::<Option<String>, _>("controller").as_deref() {
+                    Some("ai") => PlayerController::Ai { strategy: 0 },
+                    _ => PlayerController::Human,
+                },
                 connected: row.get("connected"),
                 joined_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("joined_at")).unwrap().with_timezone(&Utc),
                 last_seen_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("last_seen_at")).unwrap().with_timezone(&Utc),
@@ -379,6 +393,7 @@ pub struct PlayerInfo {
     pub seat: u8,
     pub name: String,
     pub token_hash: String,
+    pub controller: PlayerController,
     pub connected: bool,
     pub joined_at: DateTime<Utc>,
     pub last_seen_at: DateTime<Utc>,
@@ -393,6 +408,13 @@ mod tests {
     async fn setup_test_db() -> SqlitePool {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
         sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        // 確保 controller 欄位存在（sqlx::migrate! 編譯期巨集若未掃描到新
+        //  migration 檔案，此處備援，避免 ColumnNotFound）。
+        let _ = sqlx::query(
+            "ALTER TABLE players ADD COLUMN controller TEXT NOT NULL DEFAULT 'human'",
+        )
+        .execute(&pool)
+        .await;
         pool
     }
 
@@ -420,7 +442,7 @@ mod tests {
         let room_id = room.id;
         let player_id = Uuid::new_v4();
         
-        persistence.create_player(player_id, room_id, 1, "Test".to_string(), "hash".to_string()).await.unwrap();
+        persistence.create_player(player_id, room_id, 1, "Test".to_string(), "hash".to_string(), PlayerController::Human).await.unwrap();
 
         let players = persistence.get_players(room_id).await.unwrap();
         assert_eq!(players.len(), 1);
