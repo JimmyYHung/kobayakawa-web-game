@@ -267,8 +267,38 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
     playerId,
   });
 
+  // Debug UI - temporary, to be removed after diagnosis
+  const debugInfo = (
+    <div style={{ 
+      position: 'fixed', 
+      bottom: '10px', 
+      right: '10px', 
+      background: '#fff', 
+      padding: '10px', 
+      border: '2px solid #000', 
+      borderRadius: '5px',
+      fontSize: '12px',
+      maxWidth: '300px',
+      zIndex: 9999,
+      fontFamily: 'monospace'
+    }}>
+      <div><strong>Debug Info:</strong></div>
+      <div>isMyTurn: {String(isMyTurn)}</div>
+      <div>game.isMyTurn: {String(game.isMyTurn)}</div>
+      <div>game.phase: {game.phase}</div>
+      <div>aiPhase: {aiPhase}</div>
+      <div>isAiActive: {String(isAiActive)}</div>
+      <div>actionLoading: {String(actionLoading)}</div>
+      <div>currentPlayer: {currentPlayer?.name || 'null'}</div>
+      <div>game.currentActor: {game.currentActor || 'null'}</div>
+      <div>playerId: {playerId || 'null'}</div>
+      <div>Match: {String(game.currentActor === playerId)}</div>
+    </div>
+  );
+
   return (
     <div className="main-content">
+      {debugInfo}
       {/* Error banner */}
       {error && (
         <div className="card mb-4" style={{ borderColor: 'var(--color-error)', background: '#fdf2f2' }}>
