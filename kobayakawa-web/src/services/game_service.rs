@@ -8,6 +8,8 @@ use crate::domain::rules::Rules;
 use crate::repositories::game_repository::GameRepository;
 use crate::repositories::room_repository::RoomRepository;
 use crate::services::persistence::PersistenceService;
+use crate::ws::hub::WsHub;
+use crate::ws::message::ServerMessage;
 use chrono::Utc;
 use std::collections::HashMap;
 use std::future::Future;
@@ -107,6 +109,7 @@ pub struct GameService {
     ai_scheduler: AiScheduler,
     ai_strategy: Arc<dyn AiStrategy>,
     ai_delay: Duration,
+    ws_hub: Option<WsHub>,
 }
 
 impl GameService {
@@ -139,7 +142,13 @@ impl GameService {
             ai_scheduler: AiScheduler::new(),
             ai_strategy: strategy,
             ai_delay: delay,
+            ws_hub: None,
         }
+    }
+
+    pub fn with_ws_hub(mut self, hub: WsHub) -> Self {
+        self.ws_hub = Some(hub);
+        self
     }
 
     pub fn ai_scheduler(&self) -> &AiScheduler {
@@ -636,6 +645,21 @@ impl GameService {
         game.flow_state = state;
         game.updated_at = Utc::now();
         self.persistence.save_game(game).await?;
+
+        // Broadcast state update to all players in the room via WebSocket
+        if let Some(hub) = &self.ws_hub {
+            // Send each player their own filtered view of the game state
+            for player in &game.players {
+                let visible_state = self.build_visible_state(game, player.id);
+                hub.send_to_player(
+                    game.room_id,
+                    player.id,
+                    ServerMessage::StateUpdated { visible_state },
+                )
+                .await;
+            }
+        }
+
         Ok(())
     }
 
