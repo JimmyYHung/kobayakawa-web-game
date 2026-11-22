@@ -283,6 +283,16 @@ impl RoomService {
         } else {
             Uuid::new_v4()
         };
+
+        // Broadcast game started to all players in the room
+        if let Some(hub) = &self.ws_hub {
+            hub.broadcast_to_room(
+                room_id,
+                crate::ws::message::ServerMessage::GameStarted { game_id },
+            )
+            .await;
+        }
+
         Ok(game_id)
     }
 

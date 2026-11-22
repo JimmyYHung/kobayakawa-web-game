@@ -120,7 +120,7 @@ export const useGameStore = create<GameStoreState>()(
     aiStrategy: new HeuristicStrategy(),
     aiDelayMs: 600,
     aiDebug: isAiDebugEnabled(),
-    setGame: (game) => set({ game, pendingDrawCard: null }),
+    setGame: (game) => set({ game, pendingDrawCard: null, aiState: { phase: 'player_turn', thinkingPlayer: null } }),
     updateGame: (updates) =>
       set((state) => ({
         game: state.game ? { ...state.game, ...updates } : null,

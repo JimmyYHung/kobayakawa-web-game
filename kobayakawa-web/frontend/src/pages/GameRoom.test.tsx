@@ -18,6 +18,9 @@ vi.mock('../ws/client', () => ({
     disconnect: vi.fn(),
     on: vi.fn(() => vi.fn()),
   })),
+  wsClient: {
+    on: vi.fn(() => vi.fn()),
+  },
 }));
 vi.mock('../state/gameStore', () => ({
   useGameStore: vi.fn(),
@@ -222,7 +225,8 @@ describe('GameRoom page', () => {
       'p1',
       expect.objectContaining({
         action: { type: 'draw_and_discard', keep: null },
-      })
+      }),
+      expect.any(AbortSignal)
     );
   });
 
@@ -258,7 +262,8 @@ describe('GameRoom page', () => {
     expect(gameApi.bet).toHaveBeenCalledWith(
       'g1',
       'p1',
-      expect.objectContaining({ decision: 'fight' })
+      expect.objectContaining({ decision: 'fight' }),
+      expect.any(AbortSignal)
     );
   });
 

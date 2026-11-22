@@ -46,18 +46,14 @@ class WebSocketClient {
   private isConnecting = false;
   private listeners: Map<string, Set<(msg: ServerMessage) => void>> = new Map();
 
-  connect(roomId: string, playerId: string, token: string) {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      return;
-    }
-
+    connect(roomId: string, playerId: string, token: string) {
     this.roomId = roomId;
     this.playerId = playerId;
     this.token = token;
     this.isConnecting = true;
 
     const wsUrl = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/rooms/${roomId}?player_id=${playerId}&token=${token}`;
-    
+
     try {
       this.ws = new WebSocket(wsUrl);
       this.setupEventHandlers();
@@ -89,7 +85,10 @@ class WebSocketClient {
     this.ws.onclose = () => {
       console.log('WebSocket disconnected');
       this.isConnecting = false;
-      this.scheduleReconnect();
+      // If ws is already null, this was a manual disconnect; don't reconnect.
+      if (this.ws !== null) {
+        this.scheduleReconnect();
+      }
     };
 
     this.ws.onerror = (error) => {
@@ -212,7 +211,6 @@ class WebSocketClient {
 // Singleton instance
 export const wsClient = new WebSocketClient();
 
-// React hook for using WebSocket in components
 export function useWebSocket() {
   const { roomId, playerId, token } = useAuthStore();
 
@@ -224,9 +222,13 @@ export function useWebSocket() {
     }
   }, [roomId, playerId, token]);
 
+  const disconnect = useCallback(() => {
+    wsClient.disconnect();
+  }, []);
+
   return {
     connect,
-    disconnect: () => wsClient.disconnect(),
+    disconnect,
     send: (msg: ClientMessage) => wsClient.send(msg),
     on: wsClient.on.bind(wsClient),
     onAny: wsClient.onAny.bind(wsClient),

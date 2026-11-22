@@ -3,15 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import type { GameState } from '../state/gameStore';
 import { gameApi, GameAction, BetDecision, GameStateResponse } from '../api/client';
 import { useAuthStore } from '../state/authStore';
-import {
-  useGameStore,
-  useCurrentPlayer,
-  usePlayersInOrder,
-  useAiPhase,
-  useAiThinkingPlayer,
-  useIsAiActive,
-} from '../state/gameStore';
-import { useWebSocket } from '../ws/client';
+import { useGameStore, useCurrentPlayer, usePlayersInOrder, useAiPhase, useAiThinkingPlayer, useIsAiActive } from '../state/gameStore';
+import { wsClient } from '../ws/client';
 
 function toGameState(s: GameStateResponse): GameState {
   const players = s.players.map((p) => {
@@ -59,7 +52,6 @@ export default function GameRoom() {
   const { gameId } = useParams<{ gameId: string }>();
   const navigate = useNavigate();
   const { playerId, roomId, token } = useAuthStore();
-  const { connect, disconnect, on } = useWebSocket();
   const game = useGameStore((state) => state.game);
   const pendingDraw = useGameStore((state) => state.pendingDrawCard);
   const currentPlayer = useCurrentPlayer();
@@ -68,9 +60,10 @@ export default function GameRoom() {
   const aiThinkingPlayer = useAiThinkingPlayer();
   const isAiActive = useIsAiActive();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [showReplay, setShowReplay] = useState(false);
-  const [replayData, setReplayData] = useState<{ winner: string | null; details: Record<string, unknown> } | null>(null);
+const [error, setError] = useState<string | null>(null);
+const [actionLoading, setActionLoading] = useState(false);
+const [showReplay, setShowReplay] = useState(false);
+const [replayData, setReplayData] = useState<{ winner: string | null; details: Record<string, unknown> } | null>(null);
 
   // Keep the derived AI overlay in sync with the authoritative server state.
   useEffect(() => {
@@ -88,14 +81,15 @@ export default function GameRoom() {
     useGameStore.getState().setAiState(phase, thinkingPlayer);
   }, [game]);
 
-  // Fetch initial game state
+  // Fetch initial game state and connect WebSocket
   useEffect(() => {
-    if (!gameId || !playerId || !token) {
+    if (!gameId || !playerId || !token || !roomId) {
       navigate('/');
       return;
     }
 
-    connect();
+    // Connect WebSocket
+    wsClient.connect(roomId, playerId, token);
 
     const fetchState = async () => {
       try {
@@ -111,41 +105,41 @@ export default function GameRoom() {
     fetchState();
 
     // Subscribe to WebSocket events
-    const unsubState = on('state_updated', (msg) => {
+    const unsubState = wsClient.on('state_updated', (msg) => {
       useGameStore.getState().setGame(toGameState(msg.visible_state as GameStateResponse));
     });
 
-    const unsubPhase = on('phase_changed', (msg) => {
+    const unsubPhase = wsClient.on('phase_changed', (msg) => {
       useGameStore.getState().updateGame({ phase: msg.phase as GameState['phase'], round: msg.round as number });
     });
 
-    const unsubTurn = on('turn_changed', (msg) => {
+    const unsubTurn = wsClient.on('turn_changed', (msg) => {
       useGameStore.getState().updateGame({ currentActor: msg.current_actor as string | null });
     });
 
-    const unsubCardDrawn = on('card_drawn', (msg) => {
+    const unsubCardDrawn = wsClient.on('card_drawn', (msg) => {
       if (msg.visible_to === playerId && msg.card !== null) {
         useGameStore.getState().setPendingDraw(msg.card as number);
       }
     });
 
-    const unsubCardDiscarded = on('card_discarded', () => {
+    const unsubCardDiscarded = wsClient.on('card_discarded', () => {
       useGameStore.getState().setPendingDraw(null);
     });
 
-    const unsubRoundResolved = on('round_resolved', (msg) => {
+    const unsubRoundResolved = wsClient.on('round_resolved', (msg) => {
       useGameStore.getState().setPendingDraw(null);
       setReplayData({ winner: msg.winner as string | null, details: msg.details as Record<string, unknown> });
       setShowReplay(true);
       setTimeout(() => setShowReplay(false), 3000);
     });
 
-    const unsubGameFinished = on('game_finished', (msg) => {
+    const unsubGameFinished = wsClient.on('game_finished', (msg) => {
       setReplayData({ winner: msg.winner as string | null, details: { final_scores: msg.final_scores } as Record<string, unknown> });
       setShowReplay(true);
     });
 
-    const unsubError = on('error', (msg) => {
+    const unsubError = wsClient.on('error', (msg) => {
       setError(`${msg.code}: ${msg.message}`);
       setTimeout(() => setError(null), 5000);
     });
@@ -159,26 +153,44 @@ export default function GameRoom() {
       unsubRoundResolved();
       unsubGameFinished();
       unsubError();
-      disconnect();
+      wsClient.disconnect();
     };
-  }, [gameId, playerId, token, connect, disconnect, on, navigate]);
+  }, [gameId, playerId, token, roomId, navigate]);
 
   const handleAction = useCallback(async (action: GameAction) => {
+    console.log('[GameRoom] handleAction called:', { action, gameId, playerId, isAiActive, 'game?.isMyTurn': game?.isMyTurn });
     if (!gameId || !playerId) return;
     // Reject human input while an AI is resolving its turn.
     if (isAiActive) {
       setError('AI 思考中，請稍候');
       return;
     }
+    if (!game?.isMyTurn) {
+      setError('現在不是你的回合');
+      return;
+    }
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    setActionLoading(true);
     try {
       await gameApi.action(gameId, playerId, {
         request_id: crypto.randomUUID(),
         action,
-      });
+      }, controller.signal);
+      // Refresh state after action completes (server may not broadcast via WS).
+      const freshState = await gameApi.getState(gameId, playerId);
+      useGameStore.getState().setGame(toGameState(freshState));
     } catch (err) {
-      setError(err instanceof Error ? err.message : '行動失敗');
+      if (err instanceof Error && err.name === 'AbortError') {
+        setError('行動逾時，請再試一次');
+      } else {
+        setError(err instanceof Error ? err.message : '行動失敗');
+      }
+    } finally {
+      clearTimeout(timeoutId);
+      setActionLoading(false);
     }
-  }, [gameId, playerId, isAiActive]);
+  }, [gameId, playerId, game?.isMyTurn, isAiActive]);
 
   const handleBet = useCallback(async (decision: BetDecision) => {
     if (!gameId || !playerId) return;
@@ -186,15 +198,29 @@ export default function GameRoom() {
       setError('AI 思考中，請稍候');
       return;
     }
+    if (!game?.canBet) {
+      setError('現在無法下注');
+      return;
+    }
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    setActionLoading(true);
     try {
       await gameApi.bet(gameId, playerId, {
         request_id: crypto.randomUUID(),
         decision,
-      });
+      }, controller.signal);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '下注失敗');
+      if (err instanceof Error && err.name === 'AbortError') {
+        setError('下注逾時，請再試一次');
+      } else {
+        setError(err instanceof Error ? err.message : '下注失敗');
+      }
+    } finally {
+      clearTimeout(timeoutId);
+      setActionLoading(false);
     }
-  }, [gameId, playerId, isAiActive]);
+  }, [gameId, playerId, game?.canBet, isAiActive]);
 
   const handleNewGame = () => {
     if (!roomId) return;
@@ -227,6 +253,19 @@ export default function GameRoom() {
   const isMyTurn = game.isMyTurn && game.phase === 'action' && aiPhase === 'player_turn';
   const canBet = game.canBet && game.phase === 'betting' && aiPhase === 'player_turn';
   const isFinished = game.phase === 'finished';
+
+  // Debug logging for button state
+  console.log('[GameRoom] Button state:', {
+    isMyTurn,
+    'game.isMyTurn': game.isMyTurn,
+    'game.phase': game.phase,
+    aiPhase,
+    isAiActive,
+    actionLoading,
+    currentPlayer: currentPlayer?.name,
+    'game.currentActor': game.currentActor,
+    playerId,
+  });
 
   return (
     <div className="main-content">
@@ -296,39 +335,63 @@ export default function GameRoom() {
         </div>
 
         {/* Action Buttons for current player */}
+        {game.phase === 'action' && !isMyTurn && currentPlayer && (
+          <div className="card mb-4" style={{ background: '#fffdf2', borderColor: 'var(--color-warning)', textAlign: 'center' }}>
+            <p style={{ color: 'var(--color-warning)', fontWeight: '700', margin: 0 }}>
+              等待 {game.currentActor ? currentActorName(game.currentActor, playersInOrder) : '對手'} 行動中…
+            </p>
+          </div>
+        )}
         {isMyTurn && currentPlayer && (
           <div className="action-buttons">
             {pendingDraw !== null ? (
               <>
                 <button
                   className="btn btn-primary"
+                  disabled={actionLoading}
                   onClick={() => handleAction({ type: 'draw_and_discard', keep: 'hand' })}
                 >
-                  保留原手牌 ({currentPlayer.hand})
+                  {actionLoading ? '處理中…' : `保留原手牌 (${currentPlayer.hand})`}
                 </button>
                 <button
                   className="btn btn-gold"
+                  disabled={actionLoading}
                   onClick={() => handleAction({ type: 'draw_and_discard', keep: 'drawn' })}
                 >
-                  保留抽到的牌 ({pendingDraw})
+                  {actionLoading ? '處理中…' : `保留抽到的牌 (${pendingDraw})`}
                 </button>
               </>
             ) : (
               <>
                 <button
                   className="btn btn-primary"
-                  onClick={() => handleAction({ type: 'draw_and_discard', keep: null })}
+                  disabled={actionLoading}
+                  onClick={() => {
+                    console.log('[GameRoom] Draw button clicked');
+                    handleAction({ type: 'draw_and_discard', keep: null });
+                  }}
                 >
-                  抽牌並棄牌
+                  {actionLoading ? '處理中…' : '抽牌並棄牌'}
                 </button>
                 <button
                   className="btn btn-secondary"
-                  onClick={() => handleAction({ type: 'replace_kobayakawa' })}
+                  disabled={actionLoading}
+                  onClick={() => {
+                    console.log('[GameRoom] Replace kobayakawa button clicked');
+                    handleAction({ type: 'replace_kobayakawa' });
+                  }}
                 >
-                  更換小早川
+                  {actionLoading ? '處理中…' : '更換小早川'}
                 </button>
               </>
             )}
+          </div>
+        )}
+        {game.phase === 'action' && !isMyTurn && !currentPlayer && (
+          <div className="card mb-4" style={{ background: '#fffdf2', borderColor: 'var(--color-warning)', textAlign: 'center' }}>
+            <p style={{ color: 'var(--color-warning)', fontWeight: '700', margin: 0 }}>
+              等待對手行動中…
+            </p>
           </div>
         )}
 
@@ -557,4 +620,10 @@ function getPhaseLabel(phase: string): string {
     finished: '遊戲結束',
   };
   return labels[phase] || phase;
+}
+
+function currentActorName(actorId: string, players: { id: string; name: string }[]): string {
+  if (!players) return '對手';
+  const actor = players.find((p) => p.id === actorId);
+  return actor ? actor.name : '對手';
 }

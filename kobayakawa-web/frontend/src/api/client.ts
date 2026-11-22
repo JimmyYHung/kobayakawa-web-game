@@ -169,7 +169,7 @@ export const roomApi = {
     }),
 
   startGame: (roomId: string, hostId: string) =>
-    request<void>(`/rooms/${roomId}/start`, {
+    request<{ game_id: string }>(`/rooms/${roomId}/start`, {
       method: 'POST',
       headers: {
         'X-Player-Id': hostId,
@@ -258,22 +258,26 @@ export interface GameEvent {
 }
 
 export const gameApi = {
-  action: (gameId: string, playerId: string, data: ActionRequest) =>
+  action: (gameId: string, playerId: string, data: ActionRequest, signal?: AbortSignal) =>
     request<{ events: GameEvent[] }>(`/games/${gameId}/action`, {
       method: 'POST',
       headers: {
+        'Content-Type': 'application/json',
         'X-Player-Id': playerId,
       },
       body: JSON.stringify(data),
+      signal,
     }),
 
-  bet: (gameId: string, playerId: string, data: BetRequest) =>
+  bet: (gameId: string, playerId: string, data: BetRequest, signal?: AbortSignal) =>
     request<{ events: GameEvent[] }>(`/games/${gameId}/bet`, {
       method: 'POST',
       headers: {
+        'Content-Type': 'application/json',
         'X-Player-Id': playerId,
       },
       body: JSON.stringify(data),
+      signal,
     }),
 
   setPlayerController: (gameId: string, playerId: string, controller: 'human' | 'ai') =>

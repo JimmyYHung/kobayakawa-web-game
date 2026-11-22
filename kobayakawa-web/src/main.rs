@@ -29,7 +29,7 @@ async fn main() -> anyhow::Result<()> {
     // Initialize tracing
     tracing_subscriber::registry()
         .with(tracing_subscriber::EnvFilter::new(
-            std::env::var("RUST_LOG").unwrap_or_else(|_| "info,tower_http=debug".into()),
+            std::env::var("RUST_LOG").unwrap_or_else(|_| "info,kobayakawa_web=info,tower_http=warn".into()),
         ))
         .with(tracing_subscriber::fmt::layer().json())
         .init();

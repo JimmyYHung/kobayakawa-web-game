@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { roomApi, type RoomResponse, type RoomSettings } from '../api/client';
 import { useAuthStore } from '../state/authStore';
-import { useWebSocket } from '../ws/client';
+import { wsClient } from '../ws/client';
 
 const AI_STRATEGIES: { value: number; label: string }[] = [
   { value: 0, label: '隨機 AI' },
@@ -13,7 +13,6 @@ export default function Lobby() {
   const { roomCode } = useParams<{ roomCode: string }>();
   const navigate = useNavigate();
   const { playerId, roomId, token, clearAuth } = useAuthStore();
-  const { connect, disconnect, on } = useWebSocket();
   const [room, setRoom] = useState<RoomResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -29,24 +28,29 @@ export default function Lobby() {
       return;
     }
 
-    connect();
+    wsClient.connect(roomId, playerId, token);
 
-    const unsubscribeState = on('state_updated', (msg) => {
-      if (msg.visible_state?.game_id) {
+    const unsubscribeGameStarted = wsClient.on('game_started', (msg) => {
+      navigate(`/game/${msg.game_id}`);
+    });
+
+    const unsubscribeState = wsClient.on('state_updated', (msg) => {
+      const state = msg.visible_state as any;
+      if (state?.game_id) {
         // Game started, navigate to game room
-        navigate(`/game/${msg.visible_state.game_id}`);
+        navigate(`/game/${state.game_id}`);
       }
     });
 
-    const unsubscribeRoom = on('room_updated', (msg) => {
+    const unsubscribeRoom = wsClient.on('room_updated', (msg) => {
       setRoom(msg.room);
     });
 
-    const unsubscribePlayerJoined = on('player_joined', (_msg) => {
+    const unsubscribePlayerJoined = wsClient.on('player_joined', (_msg) => {
       setRoom((prev: RoomResponse | null) => (prev ? { ...prev, player_count: prev.player_count + 1 } : null));
     });
 
-    const unsubscribePlayerLeft = on('player_left', (_msg) => {
+    const unsubscribePlayerLeft = wsClient.on('player_left', (_msg) => {
       setRoom((prev: RoomResponse | null) => (prev ? { ...prev, player_count: Math.max(0, prev.player_count - 1) } : null));
       if (_msg.player_id === playerId) {
         clearAuth();
@@ -54,11 +58,11 @@ export default function Lobby() {
       }
     });
 
-    const unsubscribeHostChanged = on('host_changed', (msg) => {
+    const unsubscribeHostChanged = wsClient.on('host_changed', (msg) => {
       setRoom((prev: RoomResponse | null) => (prev ? { ...prev, host_player_id: msg.new_host_id } : null));
     });
 
-    const unsubscribePlayerReady = on('player_ready', (msg) => {
+    const unsubscribePlayerReady = wsClient.on('player_ready', (msg) => {
       if (msg.player_id === playerId) {
         setIsReady(msg.ready);
       }
@@ -80,15 +84,16 @@ export default function Lobby() {
     fetchRoom();
 
     return () => {
+      unsubscribeGameStarted();
       unsubscribeState();
       unsubscribeRoom();
       unsubscribePlayerJoined();
       unsubscribePlayerLeft();
       unsubscribeHostChanged();
       unsubscribePlayerReady();
-      disconnect();
+      wsClient.disconnect();
     };
-  }, [roomCode, roomId, playerId, token, connect, disconnect, on, navigate, clearAuth]);
+  }, [roomCode, roomId, playerId, token, navigate, clearAuth]);
 
   const handleReady = async (ready: boolean) => {
     if (!roomId || !playerId) return;
@@ -103,8 +108,10 @@ export default function Lobby() {
   const handleStartGame = async () => {
     if (!roomId || !playerId) return;
     try {
-      const res = await roomApi.startGame(roomId, playerId);
-      if (res?.game_id) navigate(`/game/${res.game_id}`);
+      const result = await roomApi.startGame(roomId, playerId);
+      if (result?.game_id) {
+        navigate(`/game/${result.game_id}`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '開始遊戲失敗');
     }
