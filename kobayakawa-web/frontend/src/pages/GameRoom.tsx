@@ -68,7 +68,7 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
   // Keep the derived AI overlay in sync with the authoritative server state.
   useEffect(() => {
     if (!game) return;
-    const flow = game.flowState;
+    const flow = game.flowState || 'player_turn'; // Fallback to player_turn if undefined
     let phase: 'player_turn' | 'ai_thinking' | 'ai_acting' | 'game_over' = 'player_turn';
     let thinkingPlayer: string | null = null;
     if (flow === 'ai_thinking' || flow === 'ai_acting') {
@@ -78,6 +78,7 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
     } else if (flow === 'game_over' || game.phase === 'finished') {
       phase = 'game_over';
     }
+    console.log('[GameRoom] Setting AI state:', { flow, phase, thinkingPlayer });
     useGameStore.getState().setAiState(phase, thinkingPlayer);
   }, [game]);
 
