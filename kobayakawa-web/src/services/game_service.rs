@@ -236,14 +236,23 @@ impl GameService {
     /// Run one AI turn synchronously if the current actor/bettor is an AI.
     /// Handles both Action-phase moves and Betting-phase decisions.
     pub async fn auto_act_if_ai(&self, game_id: Uuid) -> Result<Vec<GameEvent>, GameServiceError> {
+        eprintln!("[DEBUG] auto_act_if_ai called for game {}", game_id);
+        
         let mut game = match self.game_repo.get(game_id).await? {
             Some(g) => g,
-            None => return Ok(vec![]),
+            None => {
+                eprintln!("[DEBUG] auto_act_if_ai: game not found");
+                return Ok(vec![]);
+            }
         };
+
+        eprintln!("[DEBUG] auto_act_if_ai: phase={:?}, current_actor={:?}, current_bettor={:?}", 
+            game.phase, game.current_actor, game.current_bettor);
 
         let is_action_phase = game.phase == Phase::Action;
         let is_betting_phase = game.phase == Phase::Betting;
         if !is_action_phase && !is_betting_phase {
+            eprintln!("[DEBUG] auto_act_if_ai: not in action or betting phase, returning");
             return Ok(vec![]);
         }
 
@@ -255,11 +264,20 @@ impl GameService {
         };
         let actor_id = match actor_id {
             Some(id) => id,
-            None => return Ok(vec![]),
+            None => {
+                eprintln!("[DEBUG] auto_act_if_ai: no current actor/bettor, returning");
+                return Ok(vec![]);
+            }
         };
+        
+        eprintln!("[DEBUG] auto_act_if_ai: actor_id={}", actor_id);
+        
         if !self.is_ai(&game, actor_id) {
+            eprintln!("[DEBUG] auto_act_if_ai: actor is not AI, returning");
             return Ok(vec![]);
         }
+
+        eprintln!("[DEBUG] auto_act_if_ai: actor is AI, proceeding with action/bet");
 
         // FlowState: AI_THINKING -> AI_ACTING.
         self.set_flow_state(&mut game, FlowState::AiThinking)
@@ -305,23 +323,56 @@ impl GameService {
             self.persistence.save_event(event).await?;
         }
 
+        // Re-check phase after rules engine (it may have transitioned to Betting)
+        let current_phase = game.phase;
+        let is_now_action = current_phase == Phase::Action;
+        let is_now_betting = current_phase == Phase::Betting;
+
+        eprintln!("[DEBUG] auto_act_if_ai: after processing, phase={:?}, is_now_action={}, is_now_betting={}", 
+            current_phase, is_now_action, is_now_betting);
+
         // If the next actor/bettor is still an AI, schedule it so multiple AIs
         // act in sequence with a visible delay between each.
-        let next_actor = if is_action_phase {
+        let next_actor = if is_now_action {
             game.current_actor
-        } else {
+        } else if is_now_betting {
             game.current_bettor
+        } else {
+            None
         };
+        
+        eprintln!("[DEBUG] auto_act_if_ai: next_actor={:?}", next_actor);
+        
         if let Some(next) = next_actor {
             if self.is_ai(&game, next) {
+                eprintln!("[DEBUG] auto_act_if_ai: next is AI, scheduling");
                 self.schedule_ai_turn(game.id);
             } else {
+                eprintln!("[DEBUG] auto_act_if_ai: next is human, setting PlayerTurn");
                 self.set_flow_state(&mut game, FlowState::PlayerTurn)
                     .await?;
             }
         } else {
+            eprintln!("[DEBUG] auto_act_if_ai: no next actor, setting PlayerTurn");
             self.set_flow_state(&mut game, FlowState::PlayerTurn)
                 .await?;
+        }
+
+        // Broadcast final state after AI action completes
+        if let Some(hub) = &self.ws_hub {
+            eprintln!("[DEBUG] auto_act_if_ai: broadcasting state to {} players", game.players.len());
+            for player in &game.players {
+                let visible_state = self.build_visible_state(&game, player.id);
+                eprintln!("[DEBUG] auto_act_if_ai: sending state_updated to player {}", player.id);
+                hub.send_to_player(
+                    game.room_id,
+                    player.id,
+                    ServerMessage::StateUpdated { visible_state },
+                )
+                .await;
+            }
+        } else {
+            eprintln!("[DEBUG] auto_act_if_ai: no ws_hub available");
         }
 
         Ok(events)
@@ -335,6 +386,9 @@ impl GameService {
         player_id: Uuid,
         action: Action,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
+        eprintln!("[DEBUG] process_action called: game_id={}, player_id={}, action={:?}", 
+            game_id, player_id, action);
+        
         let mut game = self
             .game_repo
             .get(game_id)
@@ -347,13 +401,18 @@ impl GameService {
 
         let events = Rules::process_action(&mut game, player_id, action)?;
 
+        eprintln!("[DEBUG] process_action: after Rules::process_action, phase={:?}, events count={}", 
+            game.phase, events.len());
+
         self.persistence.save_game(&game).await?;
         for event in &events {
             self.persistence.save_event(event).await?;
         }
 
+        eprintln!("[DEBUG] process_action: calling post_action_handoff");
         // Hand off to AI if needed.
         self.post_action_handoff(&game).await?;
+        eprintln!("[DEBUG] process_action: post_action_handoff complete");
         Ok(events)
     }
 
@@ -363,11 +422,16 @@ impl GameService {
         player_id: Uuid,
         decision: BetDecision,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
+        eprintln!("[DEBUG] process_bet called: game_id={}, player_id={}, decision={:?}", 
+            game_id, player_id, decision);
+        
         let mut game = self
             .game_repo
             .get(game_id)
             .await?
             .ok_or(GameServiceError::NotFound)?;
+
+        eprintln!("[DEBUG] process_bet: current_bettor before={:?}", game.current_bettor);
 
         if game.get_player(player_id).is_none() {
             return Err(GameServiceError::PlayerNotInGame);
@@ -375,18 +439,39 @@ impl GameService {
 
         let events = Rules::process_bet(&mut game, player_id, decision)?;
 
+        eprintln!("[DEBUG] process_bet: current_bettor after={:?}, events count={}", 
+            game.current_bettor, events.len());
+
         self.persistence.save_game(&game).await?;
         for event in &events {
             self.persistence.save_event(event).await?;
         }
 
         self.post_action_handoff(&game).await?;
+        
+        // Explicitly broadcast state after bet
+        eprintln!("[DEBUG] process_bet: broadcasting state update");
+        if let Some(hub) = &self.ws_hub {
+            for player in &game.players {
+                let visible_state = self.build_visible_state(&game, player.id);
+                hub.send_to_player(
+                    game.room_id,
+                    player.id,
+                    ServerMessage::StateUpdated { visible_state },
+                )
+                .await;
+            }
+        }
+        
         Ok(events)
     }
 
     /// After a human or AI action, if the next actor/bettor is an AI, schedule
     /// its turn; otherwise reset flow state to PlayerTurn.
     async fn post_action_handoff(&self, game: &Game) -> Result<(), GameServiceError> {
+        eprintln!("[DEBUG] post_action_handoff: phase={:?}, current_actor={:?}, current_bettor={:?}", 
+            game.phase, game.current_actor, game.current_bettor);
+        
         let next_is_ai = match game.phase {
             Phase::Action => game
                 .current_actor
@@ -394,11 +479,22 @@ impl GameService {
                 .unwrap_or(false),
             Phase::Betting => game
                 .current_bettor
-                .map(|id| self.is_ai(game, id))
-                .unwrap_or(false),
+                .map(|id| {
+                    let is_ai = self.is_ai(game, id);
+                    eprintln!("[DEBUG] Checking if current_bettor {:?} is AI: {}", id, is_ai);
+                    is_ai
+                })
+                .unwrap_or_else(|| {
+                    eprintln!("[DEBUG] current_bettor is None, next_is_ai=false");
+                    false
+                }),
             _ => false,
         };
+        
+        eprintln!("[DEBUG] next_is_ai={}", next_is_ai);
+        
         if next_is_ai {
+            eprintln!("[DEBUG] Scheduling AI turn for game {}", game.id);
             self.schedule_ai_turn(game.id);
         } else {
             // Reload to mutate (we only have &game here).
@@ -407,6 +503,7 @@ impl GameService {
                 .get(game.id)
                 .await?
                 .ok_or(GameServiceError::NotFound)?;
+            eprintln!("[DEBUG] Setting flow_state to PlayerTurn, reloaded current_bettor={:?}", g.current_bettor);
             self.set_flow_state(&mut g, FlowState::PlayerTurn).await?;
         }
         Ok(())
@@ -578,12 +675,13 @@ impl GameService {
                     obj["pending_draw"] = serde_json::json!(null);
                 }
 
-                // Show bet only after betting phase or if it's the player's own bet
-                let show_bet = game.phase == Phase::Reveal
+                // Show bet during and after betting phase
+                // In Kobayakawa, betting decisions are public information
+                let show_bet = game.phase == Phase::Betting
+                    || game.phase == Phase::Reveal
                     || game.phase == Phase::Resolution
                     || game.phase == Phase::RoundEnd
-                    || game.phase == Phase::Finished
-                    || p.id == player_id;
+                    || game.phase == Phase::Finished;
                 obj["bet"] = if show_bet {
                     serde_json::json!(p.bet)
                 } else {
@@ -612,7 +710,9 @@ impl GameService {
             "final_winner": game.final_winner,
             "players": players,
             "is_my_turn": game.current_actor == Some(player_id) && game.phase == Phase::Action,
-            "can_bet": game.current_bettor == Some(player_id) && game.phase == Phase::Betting,
+            "can_bet": game.phase == Phase::Betting 
+                && game.current_bettor == Some(player_id)
+                && game.get_player(player_id).map(|p| p.coins > 0 && p.bet.is_none()).unwrap_or(false),
             "bet_cost": game.bet_cost(),
         })
     }

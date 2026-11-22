@@ -365,13 +365,24 @@ impl Rules {
             player.bet = None;
         }
 
+        // Set current_bettor to starting player for betting order
+        // If starting_player is None, use the first player by seat
+        game.current_bettor = game.starting_player.or_else(|| {
+            game.players.iter().min_by_key(|p| p.seat).map(|p| p.id)
+        });
+
+        eprintln!("[DEBUG] Entering betting phase: starting_player={:?}, current_bettor={:?}", 
+            game.starting_player, game.current_bettor);
+
         events.push(GameEvent::new(
             game.id,
             game.round,
             Phase::Betting,
             event_types::PHASE_CHANGED.to_string(),
-            json!({"phase": "betting"}),
+            json!({"phase": "betting", "current_bettor": game.current_bettor}),
         ));
+
+        eprintln!("[DEBUG] advance_to_next_actor complete, returning {} events", events.len());
 
         Ok(())
     }
@@ -458,20 +469,61 @@ impl Rules {
 
         // Check if all players have bet
         if game.players.iter().all(|p| p.bet.is_some()) {
-            return Ok([
-                events,
-                vec![GameEvent::new(
-                    game.id,
-                    game.round,
-                    Phase::Betting,
-                    event_types::ALL_BETS_SUBMITTED.to_string(),
-                    json!({}),
-                )],
-            ]
-            .concat());
+            game.current_bettor = None;
+            let all_bets_event = GameEvent::new(
+                game.id,
+                game.round,
+                Phase::Betting,
+                event_types::ALL_BETS_SUBMITTED.to_string(),
+                json!({}),
+            );
+            
+            // All players have bet, automatically resolve the round
+            let mut all_events = vec![events, vec![all_bets_event]].concat();
+            let resolve_events = Self::resolve_round(game)?;
+            all_events.extend(resolve_events);
+            
+            return Ok(all_events);
         }
 
-        Ok(events)
+        // Move to next bettor who hasn't bet yet
+        let mut events_with_turn = events;
+        Self::advance_to_next_bettor(game, &mut events_with_turn)?;
+
+        Ok(events_with_turn)
+    }
+
+    fn advance_to_next_bettor(game: &mut Game, events: &mut Vec<GameEvent>) -> RulesResult<()> {
+        let player_count = game.players.len();
+        let mut next_seat = game
+            .current_bettor
+            .and_then(|id| game.get_player(id))
+            .map(|p| p.seat)
+            .unwrap_or(1);
+
+        // Find next player who hasn't bet
+        let mut checked = 0;
+        while checked < player_count {
+            next_seat = game.next_seat(next_seat);
+            if let Some(next_player) = game.get_player_by_seat(next_seat) {
+                if next_player.bet.is_none() {
+                    game.current_bettor = Some(next_player.id);
+                    events.push(GameEvent::new(
+                        game.id,
+                        game.round,
+                        Phase::Betting,
+                        event_types::TURN_CHANGED.to_string(),
+                        json!({"current_bettor": game.current_bettor}),
+                    ));
+                    return Ok(());
+                }
+            }
+            checked += 1;
+        }
+
+        // All players have bet (shouldn't reach here due to earlier check)
+        game.current_bettor = None;
+        Ok(())
     }
 
     /// Resolve the round: reveal cards, determine winner, distribute coins

@@ -7,7 +7,9 @@ import { useGameStore, useCurrentPlayer, usePlayersInOrder, useAiPhase, useAiThi
 import { wsClient } from '../ws/client';
 
 function toGameState(s: GameStateResponse): GameState {
+  console.log('[toGameState] Raw players data:', s.players);
   const players = s.players.map((p) => {
+    console.log(`[toGameState] Mapping player ${p.name} (seat ${p.seat}): bet =`, p.bet);
     return {
       id: String(p.id),
       seat: p.seat,
@@ -53,8 +55,8 @@ export default function GameRoom() {
   const navigate = useNavigate();
   const { playerId, roomId, token } = useAuthStore();
   const game = useGameStore((state) => state.game);
-  const pendingDraw = useGameStore((state) => state.pendingDrawCard);
   const currentPlayer = useCurrentPlayer();
+  const pendingDraw = currentPlayer?.pendingDraw ?? null;
   const playersInOrder = usePlayersInOrder();
   const aiPhase = useAiPhase();
   const aiThinkingPlayer = useAiThinkingPlayer();
@@ -107,6 +109,7 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
 
     // Subscribe to WebSocket events
     const unsubState = wsClient.on('state_updated', (msg) => {
+      console.log('[GameRoom] Received state_updated:', msg.visible_state);
       useGameStore.getState().setGame(toGameState(msg.visible_state as GameStateResponse));
     });
 
@@ -118,18 +121,7 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
       useGameStore.getState().updateGame({ currentActor: msg.current_actor as string | null });
     });
 
-    const unsubCardDrawn = wsClient.on('card_drawn', (msg) => {
-      if (msg.visible_to === playerId && msg.card !== null) {
-        useGameStore.getState().setPendingDraw(msg.card as number);
-      }
-    });
-
-    const unsubCardDiscarded = wsClient.on('card_discarded', () => {
-      useGameStore.getState().setPendingDraw(null);
-    });
-
     const unsubRoundResolved = wsClient.on('round_resolved', (msg) => {
-      useGameStore.getState().setPendingDraw(null);
       setReplayData({ winner: msg.winner as string | null, details: msg.details as Record<string, unknown> });
       setShowReplay(true);
       setTimeout(() => setShowReplay(false), 3000);
@@ -149,8 +141,6 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
       unsubState();
       unsubPhase();
       unsubTurn();
-      unsubCardDrawn();
-      unsubCardDiscarded();
       unsubRoundResolved();
       unsubGameFinished();
       unsubError();
@@ -279,9 +269,11 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
       border: '2px solid #000', 
       borderRadius: '5px',
       fontSize: '12px',
-      maxWidth: '300px',
+      maxWidth: '400px',
       zIndex: 9999,
-      fontFamily: 'monospace'
+      fontFamily: 'monospace',
+      maxHeight: '80vh',
+      overflow: 'auto'
     }}>
       <div><strong>Debug Info:</strong></div>
       <div>isMyTurn: {String(isMyTurn)}</div>
@@ -290,10 +282,27 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
       <div>aiPhase: {aiPhase}</div>
       <div>isAiActive: {String(isAiActive)}</div>
       <div>actionLoading: {String(actionLoading)}</div>
-      <div>currentPlayer: {currentPlayer?.name || 'null'}</div>
+      <div>currentPlayer: {currentPlayer?.name || 'null'} (seat {currentPlayer?.seat})</div>
       <div>game.currentActor: {game.currentActor || 'null'}</div>
+      <div>game.currentBettor: {game.currentBettor || 'null'}</div>
+      <div>game.startingPlayer: {game.startingPlayer || 'null'}</div>
       <div>playerId: {playerId || 'null'}</div>
       <div>Match: {String(game.currentActor === playerId)}</div>
+      <div style={{ borderTop: '1px solid #ccc', marginTop: '5px', paddingTop: '5px' }}>
+        <strong>Betting:</strong>
+      </div>
+      <div>game.canBet: {String(game.canBet)}</div>
+      <div>canBet (computed): {String(canBet)}</div>
+      <div>currentPlayer?.bet: {currentPlayer?.bet || 'null'}</div>
+      <div>currentPlayer?.coins: {currentPlayer?.coins ?? 'null'}</div>
+      <div style={{ borderTop: '1px solid #ccc', marginTop: '5px', paddingTop: '5px' }}>
+        <strong>All Players:</strong>
+      </div>
+      {playersInOrder.map((p) => (
+        <div key={p.id} style={{ fontSize: '11px', padding: '2px 0' }}>
+          Seat {p.seat}: {p.name} ({p.controller}) - bet: {p.bet || 'none'}, coins: {p.coins}
+        </div>
+      ))}
     </div>
   );
 

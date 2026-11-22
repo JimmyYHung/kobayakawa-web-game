@@ -97,19 +97,28 @@ class WebSocketClient {
   }
 
   private handleMessage(message: ServerMessage) {
-    // Update game store based on message type
+    console.log('[WebSocket] Received message:', message.type, message);
+    
+    // Notify listeners first (for custom handling in components)
+    const listeners = this.listeners.get(message.type);
+    if (listeners) {
+      console.log(`[WebSocket] Notifying ${listeners.size} listeners for ${message.type}`);
+      listeners.forEach((callback) => callback(message));
+    } else {
+      console.log(`[WebSocket] No listeners for ${message.type}`);
+    }
+
+    // Also notify wildcard listeners
+    const allListeners = this.listeners.get('*');
+    if (allListeners) {
+      allListeners.forEach((callback) => callback(message));
+    }
+
+    // Update game store for specific message types
+    // (only for messages that don't need custom transformation)
     const gameStore = useGameStore.getState();
     
     switch (message.type) {
-      case 'state_updated':
-        gameStore.setGame(message.visible_state);
-        break;
-      case 'phase_changed':
-        gameStore.updateGame({ phase: message.phase as any, round: message.round });
-        break;
-      case 'turn_changed':
-        gameStore.updateGame({ currentActor: message.current_actor });
-        break;
       case 'card_drawn':
         if (message.visible_to === this.playerId && message.card !== null) {
           gameStore.setPendingDraw(message.card);
@@ -122,18 +131,7 @@ class WebSocketClient {
       case 'game_finished':
         gameStore.setPendingDraw(null);
         break;
-    }
-
-    // Notify listeners
-    const listeners = this.listeners.get(message.type);
-    if (listeners) {
-      listeners.forEach((callback) => callback(message));
-    }
-
-    // Also notify wildcard listeners
-    const allListeners = this.listeners.get('*');
-    if (allListeners) {
-      allListeners.forEach((callback) => callback(message));
+      // Note: state_updated, phase_changed, turn_changed are handled by component subscriptions
     }
   }
 

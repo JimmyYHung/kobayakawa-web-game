@@ -19,6 +19,7 @@ impl PlayerController {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum BetDecision {
     Fight,
     Pass,
@@ -132,5 +133,25 @@ mod tests {
         assert_eq!(player.bet_cost(1), 1);
         assert_eq!(player.bet_cost(6), 1);
         assert_eq!(player.bet_cost(7), 2);
+    }
+
+    #[test]
+    fn test_bet_decision_serialization() {
+        // Test that BetDecision serializes to lowercase
+        let fight = BetDecision::Fight;
+        let pass = BetDecision::Pass;
+        
+        let fight_json = serde_json::to_string(&fight).unwrap();
+        let pass_json = serde_json::to_string(&pass).unwrap();
+        
+        assert_eq!(fight_json, r#""fight""#);
+        assert_eq!(pass_json, r#""pass""#);
+        
+        // Test deserialization from lowercase
+        let fight_from_json: BetDecision = serde_json::from_str(r#""fight""#).unwrap();
+        let pass_from_json: BetDecision = serde_json::from_str(r#""pass""#).unwrap();
+        
+        assert_eq!(fight, fight_from_json);
+        assert_eq!(pass, pass_from_json);
     }
 }
