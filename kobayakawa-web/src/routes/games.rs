@@ -139,6 +139,20 @@ pub async fn resolve_round(
     })))
 }
 
+pub async fn continue_round(
+    State(game_service): State<GameService>,
+    Path(game_id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let events = game_service.continue_round(game_id).await?;
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "data": {
+            "events": events
+        }
+    })))
+}
+
 pub async fn get_game_state(
     State(game_service): State<GameService>,
     Path(game_id): Path<Uuid>,

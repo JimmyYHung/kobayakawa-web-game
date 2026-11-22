@@ -527,13 +527,29 @@ impl Rules {
     }
 
     /// Resolve the round: reveal cards, determine winner, distribute coins
+    /// Legacy method that does everything in one go (for backward compatibility)
     pub fn resolve_round(game: &mut Game) -> RulesResult<Vec<GameEvent>> {
-        if game.phase != Phase::Betting
-            && game.phase != Phase::Reveal
-            && game.phase != Phase::Resolution
-        {
+        let mut all_events = Vec::new();
+        
+        // If still in Betting phase, start reveal first
+        if game.phase == Phase::Betting {
+            let reveal_events = Self::start_reveal(game)?;
+            all_events.extend(reveal_events);
+        }
+        
+        // Then continue with resolution
+        let resolution_events = Self::continue_from_reveal(game)?;
+        all_events.extend(resolution_events);
+        
+        Ok(all_events)
+    }
+
+    /// Start reveal phase: transition from Betting to Reveal and show cards
+    /// This is the first step after all players have bet - game stops here for player confirmation
+    pub fn start_reveal(game: &mut Game) -> RulesResult<Vec<GameEvent>> {
+        if game.phase != Phase::Betting {
             return Err(RulesError::InvalidPhase {
-                expected: Phase::Resolution,
+                expected: Phase::Betting,
                 actual: game.phase,
             });
         }
@@ -574,6 +590,29 @@ impl Rules {
             json!({"revealed": revealed_cards}),
         ));
 
+        Ok(events)
+    }
+
+    /// Continue from Reveal phase: determine winner, distribute pot, check game end
+    /// This is called when players click "Continue" after seeing revealed cards
+    pub fn continue_from_reveal(game: &mut Game) -> RulesResult<Vec<GameEvent>> {
+        if game.phase != Phase::Reveal && game.phase != Phase::Resolution {
+            return Err(RulesError::InvalidPhase {
+                expected: Phase::Reveal,
+                actual: game.phase,
+            });
+        }
+
+        let mut events = Vec::new();
+
+        // Get fighting player IDs
+        let fighting_player_ids: Vec<Uuid> = game
+            .players
+            .iter()
+            .filter(|p| p.bet == Some(BetDecision::Fight))
+            .map(|p| p.id)
+            .collect();
+        
         // Phase: Resolution
         game.phase = Phase::Resolution;
         events.push(GameEvent::new(

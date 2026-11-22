@@ -213,6 +213,23 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
     }
   }, [gameId, playerId, game?.canBet, isAiActive]);
 
+  const handleContinueRound = useCallback(async () => {
+    if (!gameId || actionLoading) return;
+    
+    setActionLoading(true);
+    setError(null);
+    
+    try {
+      await gameApi.continueRound(gameId);
+      // State will be updated via WebSocket
+    } catch (err) {
+      console.error('[GameRoom] Failed to continue round:', err);
+      setError(err instanceof Error ? err.message : '繼續遊戲失敗');
+    } finally {
+      setActionLoading(false);
+    }
+  }, [gameId, actionLoading]);
+
   const handleNewGame = () => {
     if (!roomId) return;
     navigate(`/room/${roomId}`);
@@ -458,6 +475,31 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
                 </button>
               </>
             )}
+          </div>
+        )}
+
+        {/* Reveal Phase - Continue Button */}
+        {game.phase === 'reveal' && !isAiActive && (
+          <div className="card mb-4" style={{ 
+            background: 'linear-gradient(135deg, #fff9e6 0%, #ffe4b5 100%)', 
+            borderColor: 'var(--color-gold)', 
+            textAlign: 'center',
+            padding: '24px'
+          }}>
+            <h3 style={{ color: 'var(--color-gold-dark)', marginBottom: '16px', fontSize: '24px' }}>
+              🎴 手牌揭露
+            </h3>
+            <p style={{ marginBottom: '20px', fontSize: '16px', color: 'var(--color-text)' }}>
+              所有參戰玩家的手牌已揭露，請確認結果
+            </p>
+            <button
+              className="btn btn-primary"
+              style={{ fontSize: '18px', padding: '12px 32px' }}
+              onClick={handleContinueRound}
+              disabled={actionLoading}
+            >
+              {actionLoading ? '處理中...' : '繼續 →'}
+            </button>
           </div>
         )}
 

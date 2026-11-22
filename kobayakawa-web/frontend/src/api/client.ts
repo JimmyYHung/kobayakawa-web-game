@@ -326,4 +326,9 @@ export const gameApi = {
         'X-Player-Id': playerId,
       },
     }),
+
+  continueRound: (gameId: string) =>
+    request<{ events: GameEvent[] }>(`/games/${gameId}/continue`, {
+      method: 'POST',
+    }),
 };

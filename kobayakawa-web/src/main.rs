@@ -111,6 +111,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/games/:game_id/action", post(games::process_action))
         .route("/api/games/:game_id/bet", post(games::process_bet))
         .route("/api/games/:game_id/resolve", post(games::resolve_round))
+        .route("/api/games/:game_id/continue", post(games::continue_round))
         .route("/api/games/:game_id/state", get(games::get_game_state))
         .route(
             "/api/games/:game_id/action/timeout",

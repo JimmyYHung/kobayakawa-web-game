@@ -447,15 +447,28 @@ impl GameService {
             self.persistence.save_event(event).await?;
         }
 
-        self.post_action_handoff(&game).await?;
+        // Check if all players have bet (current_bettor is None means betting is complete)
+        let betting_complete = game.current_bettor.is_none() && game.phase == Phase::Betting;
+        
+        if betting_complete {
+            eprintln!("[DEBUG] process_bet: all players have bet, starting reveal phase");
+            // Start reveal phase automatically
+            let reveal_events = self.start_reveal(game_id).await?;
+            eprintln!("[DEBUG] process_bet: reveal phase started, {} events generated", reveal_events.len());
+            // Don't return here - we want to broadcast the Reveal phase state below
+        } else {
+            self.post_action_handoff(&game).await?;
+        }
         
         // Explicitly broadcast state after bet
         eprintln!("[DEBUG] process_bet: broadcasting state update");
         if let Some(hub) = &self.ws_hub {
-            for player in &game.players {
-                let visible_state = self.build_visible_state(&game, player.id);
+            // Re-fetch game state in case it was updated by start_reveal
+            let current_game = self.game_repo.get(game_id).await?.ok_or(GameServiceError::NotFound)?;
+            for player in &current_game.players {
+                let visible_state = self.build_visible_state(&current_game, player.id);
                 hub.send_to_player(
-                    game.room_id,
+                    current_game.room_id,
                     player.id,
                     ServerMessage::StateUpdated { visible_state },
                 )
@@ -509,6 +522,81 @@ impl GameService {
         Ok(())
     }
 
+    /// Start the reveal phase after all bets are placed
+    pub async fn start_reveal(&self, game_id: Uuid) -> Result<Vec<GameEvent>, GameServiceError> {
+        let mut game = self
+            .game_repo
+            .get(game_id)
+            .await?
+            .ok_or(GameServiceError::NotFound)?;
+
+        // Cancel any pending AI before revealing
+        self.ai_scheduler.cancel(game_id);
+
+        let events = Rules::start_reveal(&mut game)?;
+
+        self.persistence.save_game(&game).await?;
+        for event in &events {
+            self.persistence.save_event(event).await?;
+        }
+
+        // Broadcast state update after revealing cards
+        if let Some(hub) = &self.ws_hub {
+            for player in &game.players {
+                let visible_state = self.build_visible_state(&game, player.id);
+                hub.send_to_player(
+                    game.room_id,
+                    player.id,
+                    ServerMessage::StateUpdated { visible_state },
+                )
+                .await;
+            }
+        }
+
+        Ok(events)
+    }
+
+    /// Continue from reveal phase to resolution and round end
+    pub async fn continue_round(&self, game_id: Uuid) -> Result<Vec<GameEvent>, GameServiceError> {
+        let mut game = self
+            .game_repo
+            .get(game_id)
+            .await?
+            .ok_or(GameServiceError::NotFound)?;
+
+        let events = Rules::continue_from_reveal(&mut game)?;
+
+        self.persistence.save_game(&game).await?;
+        for event in &events {
+            self.persistence.save_event(event).await?;
+        }
+
+        // Broadcast state update after resolution
+        if let Some(hub) = &self.ws_hub {
+            for player in &game.players {
+                let visible_state = self.build_visible_state(&game, player.id);
+                hub.send_to_player(
+                    game.room_id,
+                    player.id,
+                    ServerMessage::StateUpdated { visible_state },
+                )
+                .await;
+            }
+        }
+
+        // If game finished, update room
+        if game.phase == Phase::Finished {
+            if let Some(room) = self.room_repo.get(game.room_id).await? {
+                let mut updated_room = room;
+                updated_room.status = crate::domain::room::RoomStatus::Finished;
+                updated_room.updated_at = Utc::now();
+                self.room_repo.update(&updated_room).await?;
+            }
+        }
+
+        Ok(events)
+    }
+
     pub async fn resolve_round(&self, game_id: Uuid) -> Result<Vec<GameEvent>, GameServiceError> {
         let mut game = self
             .game_repo
@@ -524,6 +612,19 @@ impl GameService {
         self.persistence.save_game(&game).await?;
         for event in &events {
             self.persistence.save_event(event).await?;
+        }
+
+        // Broadcast state update after round resolution (includes Reveal phase)
+        if let Some(hub) = &self.ws_hub {
+            for player in &game.players {
+                let visible_state = self.build_visible_state(&game, player.id);
+                hub.send_to_player(
+                    game.room_id,
+                    player.id,
+                    ServerMessage::StateUpdated { visible_state },
+                )
+                .await;
+            }
         }
 
         // If game finished, update room
@@ -666,12 +767,26 @@ impl GameService {
                     },
                 });
 
-                // Only show hand to owner
-                if p.id == player_id {
+                // Show hand visibility rules:
+                // 1. Always show to owner
+                // 2. During Reveal/Resolution/RoundEnd/Finished: show hands of players who chose Fight
+                let is_reveal_phase = game.phase == Phase::Reveal
+                    || game.phase == Phase::Resolution
+                    || game.phase == Phase::RoundEnd
+                    || game.phase == Phase::Finished;
+                let player_fought = p.bet == Some(BetDecision::Fight);
+                let should_reveal_hand = p.id == player_id || (is_reveal_phase && player_fought);
+
+                if should_reveal_hand {
                     obj["hand"] = serde_json::json!(p.hand.map(|c| c.value()));
-                    obj["pending_draw"] = serde_json::json!(p.pending_draw.map(|c| c.value()));
                 } else {
                     obj["hand"] = serde_json::json!(null);
+                }
+
+                // Pending draw is only visible to owner (temporary state during action phase)
+                if p.id == player_id {
+                    obj["pending_draw"] = serde_json::json!(p.pending_draw.map(|c| c.value()));
+                } else {
                     obj["pending_draw"] = serde_json::json!(null);
                 }
 

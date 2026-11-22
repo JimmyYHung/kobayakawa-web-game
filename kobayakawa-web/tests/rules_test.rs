@@ -364,3 +364,52 @@ fn test_final_winner_determination() {
     // Player 2 should win (more rounds won)
     assert_eq!(winner, Some(game.players[1].id));
 }
+
+#[test]
+fn test_reveal_phase_transitions() {
+    use kobayakawa_web::domain::player::BetDecision;
+
+    let mut game = create_test_game(3);
+    Rules::setup_game(&mut game, Some(42));
+
+    // Set up hands
+    game.players[0].hand = Some(Card::new(5).unwrap());
+    game.players[1].hand = Some(Card::new(10).unwrap());
+    game.players[2].hand = Some(Card::new(3).unwrap());
+    game.kobayakawa = Some(Card::new(7).unwrap());
+    
+    // Move to betting phase and set bets
+    game.phase = Phase::Betting;
+    game.players[0].bet = Some(BetDecision::Fight);
+    game.players[1].bet = Some(BetDecision::Pass);
+    game.players[2].bet = Some(BetDecision::Fight);
+    
+    for player in &mut game.players {
+        if player.bet == Some(BetDecision::Fight) {
+            player.coins -= 1;
+        }
+    }
+    game.round_bets = 2;
+
+    // Resolve round should transition through Reveal phase
+    let events = Rules::resolve_round(&mut game).unwrap();
+
+    // Verify events include phase changes
+    let phase_events: Vec<_> = events
+        .iter()
+        .filter(|e| e.event_type == "phase_changed")
+        .collect();
+    
+    // Should have transitions: Betting -> Reveal -> Resolution -> RoundEnd
+    assert!(phase_events.len() >= 3);
+
+    // Verify cards_revealed event exists
+    let reveal_event = events.iter().find(|e| e.event_type == "cards_revealed");
+    assert!(reveal_event.is_some(), "Should have cards_revealed event");
+
+    // Final phase should be RoundEnd (or Setup for next round)
+    assert!(
+        game.phase == Phase::RoundEnd || game.phase == Phase::Setup,
+        "Game should be in RoundEnd or Setup phase after resolution"
+    );
+}
