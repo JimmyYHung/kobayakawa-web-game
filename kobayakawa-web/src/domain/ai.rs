@@ -126,13 +126,17 @@ impl<R: Rng + Send + 'static> AiStrategy for RandomStrategy<R> {
         chosen
     }
     fn choose_bet(&self, _snapshot: &GameStateSnapshot, legal: &[LegalBet]) -> BetDecision {
+        if legal.is_empty() {
+            ai_debug!("strategy=random choose_bet=Pass (no legal options)");
+            return BetDecision::Pass;
+        }
         let mut rng = self.rng.lock().unwrap();
         let chosen = legal.choose(&mut *rng).cloned().unwrap_or(LegalBet::Pass);
         let decision = match chosen {
             LegalBet::Fight => BetDecision::Fight,
             LegalBet::Pass => BetDecision::Pass,
         };
-        ai_debug!("strategy=random choose_bet={:?}", decision);
+        ai_debug!("strategy=random choose_bet={:?} (legal={:?})", decision, legal);
         decision
     }
 }
@@ -174,17 +178,27 @@ impl AiStrategy for HeuristicStrategy {
         ai_debug!("strategy=heuristic choose_action={:?}", chosen);
         chosen
     }
-    fn choose_bet(&self, snapshot: &GameStateSnapshot, _legal: &[LegalBet]) -> BetDecision {
+    fn choose_bet(&self, snapshot: &GameStateSnapshot, legal: &[LegalBet]) -> BetDecision {
         let hand = snapshot.self_hand.unwrap_or(0);
-        let decision = if hand >= 8 {
+        
+        // Prefer Fight if hand is strong AND Fight is legal
+        let preferred = if hand >= 8 {
             BetDecision::Fight
         } else {
             BetDecision::Pass
         };
+        
+        // Fall back to Pass if preferred decision is not legal
+        let decision = match preferred {
+            BetDecision::Fight if legal.contains(&LegalBet::Fight) => BetDecision::Fight,
+            _ => BetDecision::Pass,
+        };
+        
         ai_debug!(
-            "strategy=heuristic choose_bet={:?} (hand={})",
+            "strategy=heuristic choose_bet={:?} (hand={}, legal={:?})",
             decision,
-            hand
+            hand,
+            legal
         );
         decision
     }
@@ -315,5 +329,25 @@ mod tests {
         AiDebug::set_enabled(true);
         assert!(AiDebug::enabled());
         AiDebug::set_enabled(false);
+    }
+
+    #[test]
+    fn heuristic_respects_legal_bets_no_coins() {
+        let s = HeuristicStrategy;
+        // High hand (9) but no Fight option (insufficient coins)
+        let snap = snap_betting(Some(9), None);
+        let legal = vec![LegalBet::Pass]; // Only Pass is legal
+        let decision = s.choose_bet(&snap, &legal);
+        assert_eq!(decision, BetDecision::Pass, "Must respect legal options even with high hand");
+    }
+
+    #[test]
+    fn random_respects_legal_bets_no_coins() {
+        let rng = StdRng::seed_from_u64(3);
+        let s = RandomStrategy::new(rng);
+        let snap = snap_betting(Some(9), None);
+        let legal = vec![LegalBet::Pass]; // Only Pass is legal
+        let decision = s.choose_bet(&snap, &legal);
+        assert_eq!(decision, BetDecision::Pass, "Must respect legal options");
     }
 }

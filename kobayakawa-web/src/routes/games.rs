@@ -32,6 +32,7 @@ pub struct ControllerRequest {
 pub struct GameStateResponse {
     pub game_id: Uuid,
     pub room_id: Uuid,
+    pub room_code: String,
     pub phase: String,
     pub flow_state: String,
     pub round: u8,

@@ -30,6 +30,7 @@ function toGameState(s: GameStateResponse): GameState {
   return {
     gameId: String(s.game_id),
     roomId: String(s.room_id),
+    roomCode: s.room_code,
     phase: s.phase as GameState['phase'],
     flowState: s.flow_state as GameState['flowState'],
     round: s.round,
@@ -231,8 +232,8 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
   }, [gameId, actionLoading]);
 
   const handleNewGame = () => {
-    if (!roomId) return;
-    navigate(`/room/${roomId}`);
+    if (!game?.roomCode) return;
+    navigate(`/room/${game.roomCode}`);
   };
 
   if (loading) {

@@ -30,6 +30,7 @@ const baseSnapshot: GameStateSnapshot = {
 const baseGame = {
   gameId: 'g1',
   roomId: 'r1',
+  roomCode: 'ABC123',
   phase: 'action' as const,
   flowState: 'player_turn' as const,
   round: 1,

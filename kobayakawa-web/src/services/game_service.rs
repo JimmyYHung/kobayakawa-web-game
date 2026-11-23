@@ -437,38 +437,28 @@ impl GameService {
             return Err(GameServiceError::PlayerNotInGame);
         }
 
+        // Rules::process_bet will automatically call start_reveal if all bets are in
         let events = Rules::process_bet(&mut game, player_id, decision)?;
 
-        eprintln!("[DEBUG] process_bet: current_bettor after={:?}, events count={}", 
-            game.current_bettor, events.len());
+        eprintln!("[DEBUG] process_bet: phase after Rules::process_bet={:?}, current_bettor={:?}, events count={}", 
+            game.phase, game.current_bettor, events.len());
 
+        // Save the updated game state (may have transitioned to Reveal)
         self.persistence.save_game(&game).await?;
         for event in &events {
             self.persistence.save_event(event).await?;
         }
 
-        // Check if all players have bet (current_bettor is None means betting is complete)
-        let betting_complete = game.current_bettor.is_none() && game.phase == Phase::Betting;
+        // Handle AI scheduling based on current phase
+        self.post_action_handoff(&game).await?;
         
-        if betting_complete {
-            eprintln!("[DEBUG] process_bet: all players have bet, starting reveal phase");
-            // Start reveal phase automatically
-            let reveal_events = self.start_reveal(game_id).await?;
-            eprintln!("[DEBUG] process_bet: reveal phase started, {} events generated", reveal_events.len());
-            // Don't return here - we want to broadcast the Reveal phase state below
-        } else {
-            self.post_action_handoff(&game).await?;
-        }
-        
-        // Explicitly broadcast state after bet
-        eprintln!("[DEBUG] process_bet: broadcasting state update");
+        // Broadcast state update (use the already-updated game state)
+        eprintln!("[DEBUG] process_bet: broadcasting state update, phase={:?}", game.phase);
         if let Some(hub) = &self.ws_hub {
-            // Re-fetch game state in case it was updated by start_reveal
-            let current_game = self.game_repo.get(game_id).await?.ok_or(GameServiceError::NotFound)?;
-            for player in &current_game.players {
-                let visible_state = self.build_visible_state(&current_game, player.id);
+            for player in &game.players {
+                let visible_state = self.build_visible_state(&game, player.id);
                 hub.send_to_player(
-                    current_game.room_id,
+                    game.room_id,
                     player.id,
                     ServerMessage::StateUpdated { visible_state },
                 )
@@ -581,6 +571,16 @@ impl GameService {
                     ServerMessage::StateUpdated { visible_state },
                 )
                 .await;
+            }
+        }
+
+        // If a new round started and the current actor is AI, schedule it
+        if game.phase == Phase::Action {
+            if let Some(actor) = game.current_actor {
+                if self.is_ai(&game, actor) {
+                    eprintln!("[DEBUG] continue_round: new round started, scheduling AI actor {}", actor);
+                    self.schedule_ai_turn(game.id);
+                }
             }
         }
 
@@ -742,7 +742,20 @@ impl GameService {
             return Err(GameServiceError::PlayerNotInGame);
         }
 
-        let visible = self.build_visible_state(&game, player_id);
+        // Fetch room_code from room repository
+        let room_code = self
+            .room_repo
+            .get(game.room_id)
+            .await?
+            .map(|r| r.code)
+            .unwrap_or_else(|| "UNKNOWN".to_string());
+
+        let mut visible = self.build_visible_state(&game, player_id);
+        // Add room_code to the response
+        if let Some(obj) = visible.as_object_mut() {
+            obj.insert("room_code".to_string(), serde_json::json!(room_code));
+        }
+        
         Ok(Some(visible))
     }
 
@@ -927,19 +940,16 @@ impl GameService {
         };
         let mut legal = Vec::new();
 
-        // Draw first step is legal unless the player already acted and is not
-        // resolving a pending draw.
-        if !player.has_acted || player.pending_draw.is_some() {
-            legal.push(LegalAction::DrawAndDiscardFirst);
-        }
-        // Keep steps are only legal when there is a pending draw.
+        // If player has a pending draw, they must resolve it first
         if player.pending_draw.is_some() {
             legal.push(LegalAction::DrawAndDiscardKeepHand);
             legal.push(LegalAction::DrawAndDiscardKeepDrawn);
+            return legal;  // ← 只能選擇保留哪張牌
         }
-        // Replace kobayakawa is legal if the player hasn't acted yet (it
-        // counts as their action for the round).
+
+        // If player hasn't acted yet, they can draw or replace kobayakawa
         if !player.has_acted {
+            legal.push(LegalAction::DrawAndDiscardFirst);
             legal.push(LegalAction::ReplaceKobayakawa);
         }
 

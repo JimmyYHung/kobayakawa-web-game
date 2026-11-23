@@ -33,6 +33,7 @@ export interface Player {
 export interface GameState {
   gameId: string;
   roomId: string;
+  roomCode: string;
   phase: 'lobby' | 'setup' | 'action' | 'betting' | 'reveal' | 'resolution' | 'roundEnd' | 'finished';
   flowState: 'player_turn' | 'ai_thinking' | 'ai_acting' | 'game_over';
   round: number;

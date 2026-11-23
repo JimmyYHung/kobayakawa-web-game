@@ -478,10 +478,10 @@ impl Rules {
                 json!({}),
             );
             
-            // All players have bet, automatically resolve the round
+            // All players have bet, automatically start reveal phase (not full resolution)
             let mut all_events = vec![events, vec![all_bets_event]].concat();
-            let resolve_events = Self::resolve_round(game)?;
-            all_events.extend(resolve_events);
+            let reveal_events = Self::start_reveal(game)?;
+            all_events.extend(reveal_events);
             
             return Ok(all_events);
         }

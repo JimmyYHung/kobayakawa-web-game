@@ -212,6 +212,7 @@ export type GameAction =
 export interface GameStateResponse {
   game_id: string;
   room_id: string;
+  room_code: string;
   phase: string;
   flow_state: string;
   round: number;
