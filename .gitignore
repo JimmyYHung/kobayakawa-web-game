@@ -35,6 +35,10 @@ kobayakawa-web/frontend/.vite/
 # Logs
 *.log
 
+# Debug configuration (keep debug.config.json template, ignore local overrides)
+debug.config.local.json
+kobayakawa-web/frontend/public/debug.config.local.json
+
 # Editors/IDEs
 .vscode/
 .idea/

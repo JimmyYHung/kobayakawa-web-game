@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useGameStore } from '../state/gameStore';
 import { useAuthStore } from '../state/authStore';
+import { shouldLogWebSocketEvents } from '../config/debug';
 
 type ServerMessage =
   | { type: 'state_updated'; visible_state: any }
@@ -67,7 +68,9 @@ class WebSocketClient {
     if (!this.ws) return;
 
     this.ws.onopen = () => {
-      console.log('WebSocket connected');
+      if (shouldLogWebSocketEvents()) {
+        console.log('WebSocket connected');
+      }
       this.isConnecting = false;
       this.reconnectAttempts = 0;
       this.flushMessageQueue();
@@ -83,7 +86,9 @@ class WebSocketClient {
     };
 
     this.ws.onclose = () => {
-      console.log('WebSocket disconnected');
+      if (shouldLogWebSocketEvents()) {
+        console.log('WebSocket disconnected');
+      }
       this.isConnecting = false;
       // If ws is already null, this was a manual disconnect; don't reconnect.
       if (this.ws !== null) {
@@ -97,15 +102,21 @@ class WebSocketClient {
   }
 
   private handleMessage(message: ServerMessage) {
-    console.log('[WebSocket] Received message:', message.type, message);
+    if (shouldLogWebSocketEvents()) {
+      console.log('[WebSocket] Received message:', message.type, message);
+    }
     
     // Notify listeners first (for custom handling in components)
     const listeners = this.listeners.get(message.type);
     if (listeners) {
-      console.log(`[WebSocket] Notifying ${listeners.size} listeners for ${message.type}`);
+      if (shouldLogWebSocketEvents()) {
+        console.log(`[WebSocket] Notifying ${listeners.size} listeners for ${message.type}`);
+      }
       listeners.forEach((callback) => callback(message));
     } else {
-      console.log(`[WebSocket] No listeners for ${message.type}`);
+      if (shouldLogWebSocketEvents()) {
+        console.log(`[WebSocket] No listeners for ${message.type}`);
+      }
     }
 
     // Also notify wildcard listeners
@@ -146,7 +157,9 @@ class WebSocketClient {
     const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts);
     this.reconnectAttempts++;
     
-    console.log(`Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
+    if (shouldLogWebSocketEvents()) {
+      console.log(`Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
+    }
     
     setTimeout(() => {
       if (this.roomId && this.playerId && this.token) {

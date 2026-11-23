@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { useAuthStore } from './authStore';
+import { shouldLogStateChanges } from '../config/debug';
 import {
   scheduleAi,
   cancelAi,
@@ -122,8 +123,10 @@ export const useGameStore = create<GameStoreState>()(
     aiDelayMs: 600,
     aiDebug: isAiDebugEnabled(),
     setGame: (game) => {
-      console.log('[gameStore] setGame called with:', game);
-      console.log('[gameStore] Players after setGame:', game.players.map(p => ({ name: p.name, bet: p.bet })));
+      if (shouldLogStateChanges()) {
+        console.log('[gameStore] setGame called with:', game);
+        console.log('[gameStore] Players after setGame:', game.players.map(p => ({ name: p.name, bet: p.bet })));
+      }
       set({ game, pendingDrawCard: null, aiState: { phase: 'player_turn', thinkingPlayer: null } });
     },
     updateGame: (updates) =>

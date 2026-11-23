@@ -1,0 +1,9 @@
+{
+  "debug": {
+    "enabled": false,
+    "log_level": "info",
+    "log_requests": false,
+    "log_database_queries": false,
+    "log_websocket_messages": false
+  }
+}

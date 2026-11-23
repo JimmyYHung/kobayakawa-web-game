@@ -97,6 +97,36 @@ npm run dev
 
 前端將在 `http://localhost:5173` 啟動，並自動代理 API 請求到後端。
 
+#### 除錯模式設定
+
+專案提供了完整的除錯設定系統，可分別控制前端與後端的除錯資訊輸出。
+
+**快速啟用除錯模式**：
+
+```bash
+# 後端：修改 debug.config.json
+{
+  "debug": {
+    "enabled": true,
+    "log_requests": true,
+    "log_database_queries": true,
+    "log_websocket_messages": true
+  }
+}
+
+# 前端：修改 frontend/public/debug.config.json  
+{
+  "enabled": true,
+  "log_api_calls": true,
+  "log_state_changes": true,
+  "log_websocket_events": true
+}
+```
+
+詳細設定說明請參閱 [DEBUG_CONFIG.md](DEBUG_CONFIG.md)。
+
+> **注意**：預設值為 `enabled: false`，請勿在生產環境啟用除錯模式。
+
 ### Docker 部署
 
 ```bash

@@ -26,17 +26,21 @@ mod ws;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Initialize tracing
+    // Load configuration FIRST (before initializing tracing)
+    let config = AppConfig::load().unwrap_or_default();
+    let debug_enabled = config.debug.enabled;
+
+    // Initialize tracing based on debug config
     tracing_subscriber::registry()
         .with(tracing_subscriber::EnvFilter::new(
-            std::env::var("RUST_LOG").unwrap_or_else(|_| "info,kobayakawa_web=info,tower_http=warn".into()),
+            std::env::var("RUST_LOG").unwrap_or_else(|_| config.debug.get_rust_log_filter()),
         ))
         .with(tracing_subscriber::fmt::layer().json())
         .init();
 
-    // Load configuration
-    let config = AppConfig::load().unwrap_or_default();
-    info!("Configuration loaded");
+    if debug_enabled {
+        info!("Configuration loaded (debug: {})", debug_enabled);
+    }
 
     // Initialize database
     let db_url =
@@ -46,11 +50,17 @@ async fn main() -> anyhow::Result<()> {
             config.database.url.clone()
         };
     let pool = sqlx::SqlitePool::connect(&db_url).await?;
-    info!("Database connected: {}", config.database.url);
+    
+    if debug_enabled {
+        info!("Database connected: {}", config.database.url);
+    }
 
     // Run migrations
     sqlx::migrate!("./migrations").run(&pool).await?;
-    info!("Migrations completed");
+    
+    if debug_enabled {
+        info!("Migrations completed");
+    }
 
     // Initialize services
     let persistence = PersistenceService::new(pool.clone());
@@ -150,14 +160,19 @@ async fn main() -> anyhow::Result<()> {
 
     // Start server
     let addr = config.server_addr();
-    info!("Starting server on {}", addr);
+    
+    if debug_enabled {
+        info!("Starting server on {}", addr);
+    }
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
-    info!("Server stopped");
+    if debug_enabled {
+        info!("Server stopped");
+    }
     Ok(())
 }
 

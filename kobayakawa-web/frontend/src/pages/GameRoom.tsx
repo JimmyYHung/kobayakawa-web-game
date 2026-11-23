@@ -5,11 +5,16 @@ import { gameApi, GameAction, BetDecision, GameStateResponse } from '../api/clie
 import { useAuthStore } from '../state/authStore';
 import { useGameStore, useCurrentPlayer, usePlayersInOrder, useAiPhase, useAiThinkingPlayer, useIsAiActive } from '../state/gameStore';
 import { wsClient } from '../ws/client';
+import { shouldShowDevTools, shouldLogStateChanges } from '../config/debug';
 
 function toGameState(s: GameStateResponse): GameState {
-  console.log('[toGameState] Raw players data:', s.players);
+  if (shouldLogStateChanges()) {
+    console.log('[toGameState] Raw players data:', s.players);
+  }
   const players = s.players.map((p) => {
-    console.log(`[toGameState] Mapping player ${p.name} (seat ${p.seat}): bet =`, p.bet);
+    if (shouldLogStateChanges()) {
+      console.log(`[toGameState] Mapping player ${p.name} (seat ${p.seat}): bet =`, p.bet);
+    }
     return {
       id: String(p.id),
       seat: p.seat,
@@ -81,7 +86,9 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
     } else if (flow === 'game_over' || game.phase === 'finished') {
       phase = 'game_over';
     }
-    console.log('[GameRoom] Setting AI state:', { flow, phase, thinkingPlayer });
+    if (shouldLogStateChanges()) {
+      console.log('[GameRoom] Setting AI state:', { flow, phase, thinkingPlayer });
+    }
     useGameStore.getState().setAiState(phase, thinkingPlayer);
   }, [game]);
 
@@ -110,7 +117,9 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
 
     // Subscribe to WebSocket events
     const unsubState = wsClient.on('state_updated', (msg) => {
-      console.log('[GameRoom] Received state_updated:', msg.visible_state);
+      if (shouldLogStateChanges()) {
+        console.log('[GameRoom] Received state_updated:', msg.visible_state);
+      }
       useGameStore.getState().setGame(toGameState(msg.visible_state as GameStateResponse));
     });
 
@@ -150,7 +159,9 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
   }, [gameId, playerId, token, roomId, navigate]);
 
   const handleAction = useCallback(async (action: GameAction) => {
-    console.log('[GameRoom] handleAction called:', { action, gameId, playerId, isAiActive, 'game?.isMyTurn': game?.isMyTurn });
+    if (shouldLogStateChanges()) {
+      console.log('[GameRoom] handleAction called:', { action, gameId, playerId, isAiActive, 'game?.isMyTurn': game?.isMyTurn });
+    }
     if (!gameId || !playerId) return;
     // Reject human input while an AI is resolving its turn.
     if (isAiActive) {
@@ -264,20 +275,22 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
   const isFinished = game.phase === 'finished';
 
   // Debug logging for button state
-  console.log('[GameRoom] Button state:', {
-    isMyTurn,
-    'game.isMyTurn': game.isMyTurn,
-    'game.phase': game.phase,
-    aiPhase,
-    isAiActive,
-    actionLoading,
-    currentPlayer: currentPlayer?.name,
-    'game.currentActor': game.currentActor,
-    playerId,
-  });
+  if (shouldLogStateChanges()) {
+    console.log('[GameRoom] Button state:', {
+      isMyTurn,
+      'game.isMyTurn': game.isMyTurn,
+      'game.phase': game.phase,
+      aiPhase,
+      isAiActive,
+      actionLoading,
+      currentPlayer: currentPlayer?.name,
+      'game.currentActor': game.currentActor,
+      playerId,
+    });
+  }
 
-  // Debug UI - temporary, to be removed after diagnosis
-  const debugInfo = (
+  // Debug UI - only show if debug is enabled
+  const debugInfo = shouldShowDevTools() ? (
     <div style={{ 
       position: 'fixed', 
       bottom: '10px', 
@@ -322,7 +335,7 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
         </div>
       ))}
     </div>
-  );
+  ) : null;
 
   return (
     <div className="main-content">
@@ -425,7 +438,9 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
                   className="btn btn-primary"
                   disabled={actionLoading}
                   onClick={() => {
-                    console.log('[GameRoom] Draw button clicked');
+                    if (shouldLogStateChanges()) {
+                      console.log('[GameRoom] Draw button clicked');
+                    }
                     handleAction({ type: 'draw_and_discard', keep: null });
                   }}
                 >
@@ -435,7 +450,9 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
                   className="btn btn-secondary"
                   disabled={actionLoading}
                   onClick={() => {
-                    console.log('[GameRoom] Replace kobayakawa button clicked');
+                    if (shouldLogStateChanges()) {
+                      console.log('[GameRoom] Replace kobayakawa button clicked');
+                    }
                     handleAction({ type: 'replace_kobayakawa' });
                   }}
                 >
