@@ -371,9 +371,6 @@ impl Rules {
             game.players.iter().min_by_key(|p| p.seat).map(|p| p.id)
         });
 
-        eprintln!("[DEBUG] Entering betting phase: starting_player={:?}, current_bettor={:?}", 
-            game.starting_player, game.current_bettor);
-
         events.push(GameEvent::new(
             game.id,
             game.round,
@@ -381,8 +378,6 @@ impl Rules {
             event_types::PHASE_CHANGED.to_string(),
             json!({"phase": "betting", "current_bettor": game.current_bettor}),
         ));
-
-        eprintln!("[DEBUG] advance_to_next_actor complete, returning {} events", events.len());
 
         Ok(())
     }

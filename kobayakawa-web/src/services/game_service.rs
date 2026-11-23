@@ -19,6 +19,15 @@ use thiserror::Error;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
+// Macro for conditional debug printing
+macro_rules! debug_println {
+    ($self:expr, $($arg:tt)*) => {
+        if $self.debug_enabled {
+            eprintln!($($arg)*);
+        }
+    };
+}
+
 #[derive(Debug, Error)]
 pub enum GameServiceError {
     #[error("Game not found")]
@@ -110,6 +119,7 @@ pub struct GameService {
     ai_strategy: Arc<dyn AiStrategy>,
     ai_delay: Duration,
     ws_hub: Option<WsHub>,
+    debug_enabled: bool,
 }
 
 impl GameService {
@@ -143,7 +153,13 @@ impl GameService {
             ai_strategy: strategy,
             ai_delay: delay,
             ws_hub: None,
+            debug_enabled: false,
         }
+    }
+
+    pub fn with_debug(mut self, enabled: bool) -> Self {
+        self.debug_enabled = enabled;
+        self
     }
 
     pub fn with_ws_hub(mut self, hub: WsHub) -> Self {
@@ -236,23 +252,23 @@ impl GameService {
     /// Run one AI turn synchronously if the current actor/bettor is an AI.
     /// Handles both Action-phase moves and Betting-phase decisions.
     pub async fn auto_act_if_ai(&self, game_id: Uuid) -> Result<Vec<GameEvent>, GameServiceError> {
-        eprintln!("[DEBUG] auto_act_if_ai called for game {}", game_id);
+        debug_println!(self, "[DEBUG] auto_act_if_ai called for game {}", game_id);
         
         let mut game = match self.game_repo.get(game_id).await? {
             Some(g) => g,
             None => {
-                eprintln!("[DEBUG] auto_act_if_ai: game not found");
+                debug_println!(self, "[DEBUG] auto_act_if_ai: game not found");
                 return Ok(vec![]);
             }
         };
 
-        eprintln!("[DEBUG] auto_act_if_ai: phase={:?}, current_actor={:?}, current_bettor={:?}", 
+        debug_println!(self, "[DEBUG] auto_act_if_ai: phase={:?}, current_actor={:?}, current_bettor={:?}", 
             game.phase, game.current_actor, game.current_bettor);
 
         let is_action_phase = game.phase == Phase::Action;
         let is_betting_phase = game.phase == Phase::Betting;
         if !is_action_phase && !is_betting_phase {
-            eprintln!("[DEBUG] auto_act_if_ai: not in action or betting phase, returning");
+            debug_println!(self, "[DEBUG] auto_act_if_ai: not in action or betting phase, returning");
             return Ok(vec![]);
         }
 
@@ -265,19 +281,19 @@ impl GameService {
         let actor_id = match actor_id {
             Some(id) => id,
             None => {
-                eprintln!("[DEBUG] auto_act_if_ai: no current actor/bettor, returning");
+                debug_println!(self, "[DEBUG] auto_act_if_ai: no current actor/bettor, returning");
                 return Ok(vec![]);
             }
         };
         
-        eprintln!("[DEBUG] auto_act_if_ai: actor_id={}", actor_id);
+        debug_println!(self, "[DEBUG] auto_act_if_ai: actor_id={}", actor_id);
         
         if !self.is_ai(&game, actor_id) {
-            eprintln!("[DEBUG] auto_act_if_ai: actor is not AI, returning");
+            debug_println!(self, "[DEBUG] auto_act_if_ai: actor is not AI, returning");
             return Ok(vec![]);
         }
 
-        eprintln!("[DEBUG] auto_act_if_ai: actor is AI, proceeding with action/bet");
+        debug_println!(self, "[DEBUG] auto_act_if_ai: actor is AI, proceeding with action/bet");
 
         // FlowState: AI_THINKING -> AI_ACTING.
         self.set_flow_state(&mut game, FlowState::AiThinking)
@@ -328,7 +344,7 @@ impl GameService {
         let is_now_action = current_phase == Phase::Action;
         let is_now_betting = current_phase == Phase::Betting;
 
-        eprintln!("[DEBUG] auto_act_if_ai: after processing, phase={:?}, is_now_action={}, is_now_betting={}", 
+        debug_println!(self, "[DEBUG] auto_act_if_ai: after processing, phase={:?}, is_now_action={}, is_now_betting={}", 
             current_phase, is_now_action, is_now_betting);
 
         // If the next actor/bettor is still an AI, schedule it so multiple AIs
@@ -341,29 +357,29 @@ impl GameService {
             None
         };
         
-        eprintln!("[DEBUG] auto_act_if_ai: next_actor={:?}", next_actor);
+        debug_println!(self, "[DEBUG] auto_act_if_ai: next_actor={:?}", next_actor);
         
         if let Some(next) = next_actor {
             if self.is_ai(&game, next) {
-                eprintln!("[DEBUG] auto_act_if_ai: next is AI, scheduling");
+                debug_println!(self, "[DEBUG] auto_act_if_ai: next is AI, scheduling");
                 self.schedule_ai_turn(game.id);
             } else {
-                eprintln!("[DEBUG] auto_act_if_ai: next is human, setting PlayerTurn");
+                debug_println!(self, "[DEBUG] auto_act_if_ai: next is human, setting PlayerTurn");
                 self.set_flow_state(&mut game, FlowState::PlayerTurn)
                     .await?;
             }
         } else {
-            eprintln!("[DEBUG] auto_act_if_ai: no next actor, setting PlayerTurn");
+            debug_println!(self, "[DEBUG] auto_act_if_ai: no next actor, setting PlayerTurn");
             self.set_flow_state(&mut game, FlowState::PlayerTurn)
                 .await?;
         }
 
         // Broadcast final state after AI action completes
         if let Some(hub) = &self.ws_hub {
-            eprintln!("[DEBUG] auto_act_if_ai: broadcasting state to {} players", game.players.len());
+            debug_println!(self, "[DEBUG] auto_act_if_ai: broadcasting state to {} players", game.players.len());
             for player in &game.players {
                 let visible_state = self.build_visible_state(&game, player.id);
-                eprintln!("[DEBUG] auto_act_if_ai: sending state_updated to player {}", player.id);
+                debug_println!(self, "[DEBUG] auto_act_if_ai: sending state_updated to player {}", player.id);
                 hub.send_to_player(
                     game.room_id,
                     player.id,
@@ -372,7 +388,7 @@ impl GameService {
                 .await;
             }
         } else {
-            eprintln!("[DEBUG] auto_act_if_ai: no ws_hub available");
+            debug_println!(self, "[DEBUG] auto_act_if_ai: no ws_hub available");
         }
 
         Ok(events)
@@ -386,7 +402,7 @@ impl GameService {
         player_id: Uuid,
         action: Action,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
-        eprintln!("[DEBUG] process_action called: game_id={}, player_id={}, action={:?}", 
+        debug_println!(self, "[DEBUG] process_action called: game_id={}, player_id={}, action={:?}", 
             game_id, player_id, action);
         
         let mut game = self
@@ -401,7 +417,7 @@ impl GameService {
 
         let events = Rules::process_action(&mut game, player_id, action)?;
 
-        eprintln!("[DEBUG] process_action: after Rules::process_action, phase={:?}, events count={}", 
+        debug_println!(self, "[DEBUG] process_action: after Rules::process_action, phase={:?}, events count={}", 
             game.phase, events.len());
 
         self.persistence.save_game(&game).await?;
@@ -409,10 +425,10 @@ impl GameService {
             self.persistence.save_event(event).await?;
         }
 
-        eprintln!("[DEBUG] process_action: calling post_action_handoff");
+        debug_println!(self, "[DEBUG] process_action: calling post_action_handoff");
         // Hand off to AI if needed.
         self.post_action_handoff(&game).await?;
-        eprintln!("[DEBUG] process_action: post_action_handoff complete");
+        debug_println!(self, "[DEBUG] process_action: post_action_handoff complete");
         Ok(events)
     }
 
@@ -422,7 +438,7 @@ impl GameService {
         player_id: Uuid,
         decision: BetDecision,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
-        eprintln!("[DEBUG] process_bet called: game_id={}, player_id={}, decision={:?}", 
+        debug_println!(self, "[DEBUG] process_bet called: game_id={}, player_id={}, decision={:?}", 
             game_id, player_id, decision);
         
         let mut game = self
@@ -431,7 +447,7 @@ impl GameService {
             .await?
             .ok_or(GameServiceError::NotFound)?;
 
-        eprintln!("[DEBUG] process_bet: current_bettor before={:?}", game.current_bettor);
+        debug_println!(self, "[DEBUG] process_bet: current_bettor before={:?}", game.current_bettor);
 
         if game.get_player(player_id).is_none() {
             return Err(GameServiceError::PlayerNotInGame);
@@ -440,7 +456,7 @@ impl GameService {
         // Rules::process_bet will automatically call start_reveal if all bets are in
         let events = Rules::process_bet(&mut game, player_id, decision)?;
 
-        eprintln!("[DEBUG] process_bet: phase after Rules::process_bet={:?}, current_bettor={:?}, events count={}", 
+        debug_println!(self, "[DEBUG] process_bet: phase after Rules::process_bet={:?}, current_bettor={:?}, events count={}", 
             game.phase, game.current_bettor, events.len());
 
         // Save the updated game state (may have transitioned to Reveal)
@@ -453,7 +469,7 @@ impl GameService {
         self.post_action_handoff(&game).await?;
         
         // Broadcast state update (use the already-updated game state)
-        eprintln!("[DEBUG] process_bet: broadcasting state update, phase={:?}", game.phase);
+        debug_println!(self, "[DEBUG] process_bet: broadcasting state update, phase={:?}", game.phase);
         if let Some(hub) = &self.ws_hub {
             for player in &game.players {
                 let visible_state = self.build_visible_state(&game, player.id);
@@ -472,7 +488,7 @@ impl GameService {
     /// After a human or AI action, if the next actor/bettor is an AI, schedule
     /// its turn; otherwise reset flow state to PlayerTurn.
     async fn post_action_handoff(&self, game: &Game) -> Result<(), GameServiceError> {
-        eprintln!("[DEBUG] post_action_handoff: phase={:?}, current_actor={:?}, current_bettor={:?}", 
+        debug_println!(self, "[DEBUG] post_action_handoff: phase={:?}, current_actor={:?}, current_bettor={:?}", 
             game.phase, game.current_actor, game.current_bettor);
         
         let next_is_ai = match game.phase {
@@ -484,20 +500,20 @@ impl GameService {
                 .current_bettor
                 .map(|id| {
                     let is_ai = self.is_ai(game, id);
-                    eprintln!("[DEBUG] Checking if current_bettor {:?} is AI: {}", id, is_ai);
+                    debug_println!(self, "[DEBUG] Checking if current_bettor {:?} is AI: {}", id, is_ai);
                     is_ai
                 })
                 .unwrap_or_else(|| {
-                    eprintln!("[DEBUG] current_bettor is None, next_is_ai=false");
+                    debug_println!(self, "[DEBUG] current_bettor is None, next_is_ai=false");
                     false
                 }),
             _ => false,
         };
         
-        eprintln!("[DEBUG] next_is_ai={}", next_is_ai);
+        debug_println!(self, "[DEBUG] next_is_ai={}", next_is_ai);
         
         if next_is_ai {
-            eprintln!("[DEBUG] Scheduling AI turn for game {}", game.id);
+            debug_println!(self, "[DEBUG] Scheduling AI turn for game {}", game.id);
             self.schedule_ai_turn(game.id);
         } else {
             // Reload to mutate (we only have &game here).
@@ -506,7 +522,7 @@ impl GameService {
                 .get(game.id)
                 .await?
                 .ok_or(GameServiceError::NotFound)?;
-            eprintln!("[DEBUG] Setting flow_state to PlayerTurn, reloaded current_bettor={:?}", g.current_bettor);
+            debug_println!(self, "[DEBUG] Setting flow_state to PlayerTurn, reloaded current_bettor={:?}", g.current_bettor);
             self.set_flow_state(&mut g, FlowState::PlayerTurn).await?;
         }
         Ok(())
@@ -578,7 +594,7 @@ impl GameService {
         if game.phase == Phase::Action {
             if let Some(actor) = game.current_actor {
                 if self.is_ai(&game, actor) {
-                    eprintln!("[DEBUG] continue_round: new round started, scheduling AI actor {}", actor);
+                    debug_println!(self, "[DEBUG] continue_round: new round started, scheduling AI actor {}", actor);
                     self.schedule_ai_turn(game.id);
                 }
             }

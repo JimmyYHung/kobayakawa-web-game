@@ -72,6 +72,7 @@ async fn main() -> anyhow::Result<()> {
         RoomRepository::new(persistence.clone()),
         persistence.clone(),
     )
+    .with_debug(debug_enabled)
     .with_ws_hub(ws_hub.clone());
     let room_service = RoomService::new(room_repo, persistence.clone())
         .with_ws_hub(ws_hub.clone())
