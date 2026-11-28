@@ -114,4 +114,4 @@ npm run docs:preview
 3. 更新 `docs/.vitepress/config.mts` 的 `nav` 與 `sidebar`，加入新頁面連結。
 4. 文件間連結使用相對 `.md` 路徑（例如 `./architecture.md`），VitePress 會自動轉成站內連結。
 
-> ⚠️ 待確認：前端 Vite dev server 是否透過 `vite.config.ts` 代理 `/api` 與 `/ws` 至後端 `http://localhost:3000`；若否，前端需直接指向後端埠。
+> **前端代理**：`frontend/vite.config.ts` 已設定 `/api` → `http://localhost:3000`、`/ws` → `ws://localhost:3000`（`ws: true`），開發模式前端可直接與後端溝通；`build.outDir` 為 `../static`（前端打包輸出至後端 `static/` 由 Axum 提供）。

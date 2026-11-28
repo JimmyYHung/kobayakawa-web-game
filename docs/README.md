@@ -54,6 +54,7 @@ flowchart LR
 | [部署指南](./deployment.md) | 環境變數、Docker Compose、部署步驟、健康檢查 |
 | [開發指南](./development.md) | 本地開發流程、程式碼規範、測試指令 |
 | [測試執行摘要](./testing.md) | 後端與前端測試盤點、驗證結果、已知盲點 |
+| [開發日誌](./logs/README.md) | 依主題歸納的除錯／修復／測試記錄（bugfix、debug-config、debug-disable、testing-guides） |
 
 ## Quick start
 
@@ -69,7 +70,59 @@ npm ci
 npm run dev      # 預設 http://localhost:5173
 ```
 
-> ⚠️ 待確認：前端 Vite dev server 的代理目標（是否指向 `http://localhost:3000`）需在 `vite.config.ts` 中確認；目前文件以 `.env.example` 的 CORS 允許來源 `http://localhost:5173` 為依據。
+## 文件站指令
+
+本文件站以 VitePress 建置，獨立於專案根目錄工具鏈，所有依賴與產物都在 `docs/` 內。
+
+```bash
+# 安裝（僅首次；於 docs/ 內）
+cd docs
+npm install
+
+# 本地預覽（預設 http://localhost:5173）
+npm run docs:dev
+
+# 靜態打包（輸出至 docs/.vitepress/dist）
+npm run docs:build
+
+# 預覽打包結果
+npm run docs:preview
+```
+
+從專案根目錄執行（`--prefix` 指向 docs）：
+
+```bash
+npm --prefix docs install
+npm --prefix docs run docs:dev
+npm --prefix docs run docs:build
+```
+
+## 驗證
+
+修改文件或圖表後，依序執行三道檢查：
+
+```bash
+# 1. Mermaid 靜態檢查（0 error / 0 warning 為通過）
+python3 <skill_dir>/scripts/check_mermaid.py ./docs
+
+# 2. 建置（VitePress 預設會因站內死連結而失敗）
+cd docs && npm run docs:build
+
+# 3. 啟動 dev server 並確認可回應，再關閉
+npm run docs:dev        # 另開終端：curl -s -o /dev/null -w '%{http_code}' http://localhost:5173/
+kill $(lsof -ti :5173)  # 結束 dev server（勿用 pkill -f，以免誤殺 shell）
+```
+
+> 靜態檢查與 build 通過不代表圖表在瀏覽器實際渲染；需要完整驗證時，於 `docs:dev` 開頁面目視確認，或以 mermaid-cli 逐張渲染。
+
+## 維護約定
+
+- 新增頁面：在 `docs/` 建立 `.md`，章節用 `##`／`###`（右側大綱抓這兩層），Mermaid 以 ```` ```mermaid ```` 區塊撰寫，單張圖約 15 個節點內。
+- 新增頁面後同步更新 `.vitepress/config.mts` 的 `nav` 與 `sidebar`。
+- 開發日誌（除錯／修復／測試記錄）放在 `docs/logs/<主題>/`，並在 sidebar「開發日誌」分組加入連結。
+- 文件間連結用相對 `.md` 路徑；跨目錄用 `../<dir>/<file>.md`，指向 repo 外部檔案時改為純文字避免死連結。
+
+> **前端代理**：`frontend/vite.config.ts` 已設定 dev server 代理 `/api` → `http://localhost:3000`、`/ws` → `ws://localhost:3000`（`ws: true`），前端在開發模式可直接呼叫後端。
 
 ---
 

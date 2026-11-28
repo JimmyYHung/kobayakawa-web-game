@@ -75,6 +75,62 @@ export default withMermaid(
           collapsed: false,
           items: [{ text: '測試執行摘要', link: '/testing' }],
         },
+        {
+          text: '開發日誌',
+          collapsed: true,
+          items: [
+            { text: '日誌索引', link: '/logs/README' },
+            {
+              text: 'Bug 修復',
+              collapsed: true,
+              items: [
+                { text: 'AI 行動無限循環', link: '/logs/bugfix/BUGFIX_AI_LOOP' },
+                { text: '繼續後 AI 未調度', link: '/logs/bugfix/BUGFIX_AI_NOT_SCHEDULED_AFTER_CONTINUE' },
+                { text: '再玩一場房間不存在', link: '/logs/bugfix/BUGFIX_PLAY_AGAIN_ROOM_NOT_FOUND' },
+                { text: 'coins=0 AI 無限循環', link: '/logs/bugfix/BUGFIX_ZERO_COINS_AI_LOOP' },
+                { text: 'AI 按鈕 UI 修復', link: '/logs/bugfix/CHANGELOG_AI_BUTTON_FIX' },
+                { text: '即時更新修復', link: '/logs/bugfix/CHANGELOG_REALTIME_UPDATES' },
+                { text: '修復前後對比', link: '/logs/bugfix/BEFORE_AFTER_COMPARISON' },
+                { text: '最終修復總結', link: '/logs/bugfix/FINAL_FIX_SUMMARY' },
+                { text: '揭露階段手牌顯示', link: '/logs/bugfix/reveal-phase-hand-display-fix' },
+                { text: '揭露階段暫停機制', link: '/logs/bugfix/reveal-phase-pause-mechanism' },
+              ],
+            },
+            {
+              text: 'Debug 設定',
+              collapsed: true,
+              items: [
+                { text: 'Debug 設定總覽', link: '/logs/debug-config/DEBUG_CONFIG' },
+                { text: '實作摘要', link: '/logs/debug-config/CHANGELOG_DEBUG_CONFIG' },
+                { text: '實作檢查清單', link: '/logs/debug-config/DEBUG_CONFIG_CHECKLIST' },
+                { text: '問題修正總結', link: '/logs/debug-config/DEBUG_FIX_SUMMARY' },
+                { text: '快速參考', link: '/logs/debug-config/DEBUG_QUICK_REFERENCE' },
+                { text: '整合範例', link: '/logs/debug-config/INTEGRATION_EXAMPLE' },
+              ],
+            },
+            {
+              text: '關閉 Debug 訊息',
+              collapsed: true,
+              items: [
+                { text: '關閉完整方案', link: '/logs/debug-disable/COMPLETE_DEBUG_SOLUTION' },
+                { text: '關閉指南', link: '/logs/debug-disable/DISABLE_DEBUG_GUIDE' },
+                { text: '後端 eprintln 關閉', link: '/logs/debug-disable/BACKEND_EPRINTLN_FIX' },
+                { text: '前端 debug 關閉', link: '/logs/debug-disable/FRONTEND_DEBUG_FIX' },
+                { text: '最終完成報告', link: '/logs/debug-disable/FINAL_DEBUG_COMPLETE' },
+                { text: '確認報告', link: '/logs/debug-disable/REAL_FIX_CONFIRMED' },
+              ],
+            },
+            {
+              text: '測試指南',
+              collapsed: true,
+              items: [
+                { text: '即時更新測試', link: '/logs/testing-guides/TEST_REALTIME_UPDATES' },
+                { text: 'Reveal 階段測試', link: '/logs/testing-guides/TEST_REVEAL_PHASE' },
+                { text: 'AI 按鈕視覺測試', link: '/logs/testing-guides/VISUAL_TEST_GUIDE' },
+              ],
+            },
+          ],
+        },
       ],
 
       outline: { level: [2, 3] },

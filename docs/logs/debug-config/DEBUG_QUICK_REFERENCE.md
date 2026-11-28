@@ -94,7 +94,7 @@ export APP_DEBUG__LOG_WEBSOCKET_MESSAGES=true
 ```
 
 Add to `.env`:
-```env
+```bash
 APP_DEBUG__ENABLED=true
 APP_DEBUG__LOG_REQUESTS=true
 ```

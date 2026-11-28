@@ -285,6 +285,6 @@ sed -i '' 's/"enabled": false/"enabled": true/' frontend/public/debug.config.jso
 ---
 
 **相關文件**：
-- 完整設定指南：[DEBUG_CONFIG.md](DEBUG_CONFIG.md)
-- 快速參考：[DEBUG_QUICK_REFERENCE.md](DEBUG_QUICK_REFERENCE.md)
-- 整合範例：[INTEGRATION_EXAMPLE.md](INTEGRATION_EXAMPLE.md)
+- 完整設定指南：[DEBUG_CONFIG.md](../debug-config/DEBUG_CONFIG.md)
+- 快速參考：[DEBUG_QUICK_REFERENCE.md](../debug-config/DEBUG_QUICK_REFERENCE.md)
+- 整合範例：[INTEGRATION_EXAMPLE.md](../debug-config/INTEGRATION_EXAMPLE.md)

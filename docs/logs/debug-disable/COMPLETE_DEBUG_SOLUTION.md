@@ -82,7 +82,7 @@
 ```
 
 **環境變數**：`.env`
-```env
+```bash
 RUST_LOG=warn
 # APP_DEBUG__* (全部註解)
 ```

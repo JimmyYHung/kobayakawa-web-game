@@ -34,7 +34,7 @@
 ### 1. 修正 `.env` 檔案
 
 **修改前**：
-```env
+```bash
 RUST_LOG=info,tower_http=debug
 
 APP_DEBUG__ENABLED=false
@@ -43,7 +43,7 @@ APP_DEBUG__LOG_REQUESTS=false
 ```
 
 **修改後**：
-```env
+```bash
 RUST_LOG=warn
 
 # APP_DEBUG__ENABLED=true

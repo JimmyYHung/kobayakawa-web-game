@@ -13,6 +13,7 @@
 | GET | `/api/rooms/code/:code` | 透過邀請碼取得房間 | 實作 |
 | POST | `/api/rooms/:room_id/join` | 加入房間 | 實作 |
 | POST | `/api/rooms/code/:code/join` | 透過邀請碼加入房間 | 實作 |
+| POST | `/api/rooms/code/:code/join-ai` | 透過邀請碼加入 AI 玩家 | 實作 |
 | POST | `/api/rooms/:room_id/leave` | 離開房間 | 實作 |
 | POST | `/api/rooms/:room_id/ready` | 設定準備狀態 | 實作 |
 | POST | `/api/rooms/:room_id/start` | 開始遊戲 | 實作 |
@@ -20,6 +21,7 @@
 | POST | `/api/games/:game_id/action` | 提交遊戲動作（DrawAndDiscard / ReplaceKobayakawa） | 實作 |
 | POST | `/api/games/:game_id/bet` | 提交下注（Fight / Pass） | 實作 |
 | POST | `/api/games/:game_id/resolve` | 結算當輪 | 實作 |
+| POST | `/api/games/:game_id/continue` | 進入下一輪／繼續遊戲 | 實作 |
 | GET | `/api/games/:game_id/state` | 取得遊戲狀態（依玩家過濾私牌） | 實作 |
 | POST | `/api/games/:game_id/action/timeout` | 處理動作逾時 | 實作 |
 | POST | `/api/games/:game_id/bet/timeout` | 處理下注逾時 | 實作 |
@@ -126,6 +128,8 @@ flowchart TD
 | `state_updated` | 遊戲狀態更新 |
 | `room_updated` | 房間資訊更新 |
 | `player_joined` / `player_left` | 玩家加入／離開 |
+| `host_changed` | 房主變更 |
+| `player_ready` | 玩家準備狀態變更 |
 | `game_started` | 遊戲開始 |
 | `phase_changed` | 階段轉換 |
 | `turn_changed` | 行動順序變更 |
@@ -139,4 +143,4 @@ flowchart TD
 
 ---
 
-> ⚠️ 待確認：`leave_room`、`set_ready` 等端點目前以 `axum::Extension(player_id)` 傳入玩家 ID，尚未見完整認證中介軟體；玩家身分辨識方式需確認是透過 header 還是查詢參數。
+> **玩家身分辨識**：`main.rs` 的 `player_id_middleware` 從請求標頭 `x-player-id`（UUID）解析玩家 ID 並注入 `axum::Extension<Uuid>`，路由以 `axum::Extension(player_id)` 取出。目前無完整登入／token 認證，僅以 `x-player-id` 標頭識別（`src/main.rs`、`src/routes/games.rs`）。

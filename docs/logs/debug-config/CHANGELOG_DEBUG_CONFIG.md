@@ -149,7 +149,7 @@ export APP_DEBUG__LOG_WEBSOCKET_MESSAGES=true
 ```
 
 Or in `.env` file:
-```env
+```bash
 APP_DEBUG__ENABLED=true
 APP_DEBUG__LOG_REQUESTS=true
 ```
@@ -222,7 +222,7 @@ Potential improvements:
 ## References
 
 - Main Documentation: [`DEBUG_CONFIG.md`](DEBUG_CONFIG.md)
-- Example Usage: [`examples/debug_usage.rs`](examples/debug_usage.rs)
+- Example Usage: `examples/debug_usage.rs`
 - Configuration File: [`debug.config.json`](debug.config.json)
 - Frontend Config: [`frontend/public/debug.config.json`](frontend/public/debug.config.json)
 

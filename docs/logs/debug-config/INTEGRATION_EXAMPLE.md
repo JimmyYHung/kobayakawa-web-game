@@ -518,4 +518,4 @@ async fn test_with_debug_enabled() {
 ## See Also
 
 - [DEBUG_CONFIG.md](DEBUG_CONFIG.md) - Full configuration reference
-- [examples/debug_usage.rs](examples/debug_usage.rs) - Runnable example
+- `examples/debug_usage.rs` - Runnable example
