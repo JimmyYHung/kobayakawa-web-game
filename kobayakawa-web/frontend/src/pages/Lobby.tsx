@@ -20,6 +20,7 @@ export default function Lobby() {
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState<RoomSettings | null>(null);
   const [isReady, setIsReady] = useState(false);
+  const [readyPlayers, setReadyPlayers] = useState<Set<string>>(new Set());
 
   // Subscribe to WebSocket events
   useEffect(() => {
@@ -44,17 +45,41 @@ export default function Lobby() {
 
     const unsubscribeRoom = wsClient.on('room_updated', (msg) => {
       setRoom(msg.room);
+      // Update ready players set
+      if (msg.room.players) {
+        const ready = new Set<string>(
+          msg.room.players.filter((p: any) => p.is_ready).map((p: any) => p.id as string)
+        );
+        setReadyPlayers(ready);
+      }
     });
 
-    const unsubscribePlayerJoined = wsClient.on('player_joined', (_msg) => {
-      setRoom((prev: RoomResponse | null) => (prev ? { ...prev, player_count: prev.player_count + 1 } : null));
+    const unsubscribePlayerJoined = wsClient.on('player_joined', async (_msg) => {
+      // Re-fetch full room data to get updated player list
+      try {
+        const data = await roomApi.getByCode(roomCode!);
+        setRoom(data);
+        const ready = new Set<string>(data.players.filter(p => p.is_ready).map(p => p.id));
+        setReadyPlayers(ready);
+      } catch (err) {
+        console.error('Failed to refresh room:', err);
+      }
     });
 
-    const unsubscribePlayerLeft = wsClient.on('player_left', (_msg) => {
-      setRoom((prev: RoomResponse | null) => (prev ? { ...prev, player_count: Math.max(0, prev.player_count - 1) } : null));
+    const unsubscribePlayerLeft = wsClient.on('player_left', async (_msg) => {
       if (_msg.player_id === playerId) {
         clearAuth();
         navigate('/');
+      } else {
+        // Re-fetch full room data
+        try {
+          const data = await roomApi.getByCode(roomCode!);
+          setRoom(data);
+          const ready = new Set<string>(data.players.filter(p => p.is_ready).map(p => p.id));
+          setReadyPlayers(ready);
+        } catch (err) {
+          console.error('Failed to refresh room:', err);
+        }
       }
     });
 
@@ -63,9 +88,20 @@ export default function Lobby() {
     });
 
     const unsubscribePlayerReady = wsClient.on('player_ready', (msg) => {
+      // Update local ready state if it's the current player
       if (msg.player_id === playerId) {
         setIsReady(msg.ready);
       }
+      // Update ready players set
+      setReadyPlayers((prev) => {
+        const updated = new Set(prev);
+        if (msg.ready) {
+          updated.add(msg.player_id);
+        } else {
+          updated.delete(msg.player_id);
+        }
+        return updated;
+      });
     });
 
     // Fetch initial room data
@@ -74,6 +110,14 @@ export default function Lobby() {
         const data = await roomApi.getByCode(roomCode!);
         setRoom(data);
         setSettings(data.settings);
+        // Initialize ready players set
+        const ready = new Set<string>(data.players.filter(p => p.is_ready).map(p => p.id));
+        setReadyPlayers(ready);
+        // Set current player's ready status
+        const currentPlayer = data.players.find(p => p.id === playerId);
+        if (currentPlayer) {
+          setIsReady(currentPlayer.is_ready);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : '載入房間失敗');
       } finally {
@@ -209,13 +253,37 @@ export default function Lobby() {
 
       <div className="card mb-4">
         <h3 style={{ marginBottom: '16px' }}>玩家列表</h3>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '12px' }}>
-          {room.players.map((p) => (
-            <div key={p.id} className="player-area">
-              <p className="player-name">{p.name}</p>
-              <p className="text-muted">{p.controller === 'ai' ? 'AI' : '真人'} · 座位 {p.seat}</p>
-            </div>
-          ))}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '12px' }}>
+          {room.players.map((p) => {
+            const isPlayerReady = readyPlayers.has(p.id) || p.is_ready;
+            const isPlayerHost = p.id === room.host_player_id;
+            return (
+              <div 
+                key={p.id} 
+                className="player-area"
+                style={{
+                  borderColor: isPlayerReady ? 'var(--color-success)' : undefined,
+                  borderWidth: isPlayerReady ? '2px' : undefined,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
+                  <p className="player-name" style={{ margin: 0, flex: 1 }}>
+                    {p.name}
+                    {isPlayerHost && ' 👑'}
+                  </p>
+                  {isPlayerReady && <span style={{ fontSize: '20px' }}>✓</span>}
+                </div>
+                <p className="text-muted" style={{ margin: 0 }}>
+                  {p.controller === 'ai' ? '🤖 AI' : '👤 真人'} · 座位 {p.seat}
+                </p>
+                {isPlayerReady && (
+                  <p className="text-muted" style={{ margin: 0, fontSize: '12px', color: 'var(--color-success)' }}>
+                    已準備
+                  </p>
+                )}
+              </div>
+            );
+          })}
           {room.players.length === 0 && (
             <div className="player-area" style={{ opacity: 0.5 }}>
               <p className="player-name">等待玩家加入...</p>
@@ -225,33 +293,51 @@ export default function Lobby() {
       </div>
 
       {isHost && (
-        <div className="card mb-4">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            <div>
-              <h3>房主控制</h3>
-              <p className="text-muted">所有人準備後即可開始遊戲</p>
-            </div>
-            <button
-              className="btn btn-gold btn-lg"
-              onClick={handleStartGame}
-              disabled={room.player_count < 3}
-            >
-              開始遊戲
-            </button>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              {AI_STRATEGIES.map((s) => (
-                <button
-                  key={s.value}
-                  className="btn btn-outline btn-sm"
-                  onClick={() => handleJoinAi(s.value)}
-                  disabled={room.player_count >= room.max_players}
-                >
-                  加入 {s.label}
-                </button>
-              ))}
+        <>
+          <div className="card mb-4">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div>
+                <h3>加入 AI 玩家</h3>
+                <p className="text-muted">
+                  {room.player_count >= room.max_players 
+                    ? '房間已滿，無法加入更多玩家' 
+                    : `還可加入 ${room.max_players - room.player_count} 位 AI 玩家`}
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {AI_STRATEGIES.map((s) => (
+                  <button
+                    key={s.value}
+                    className="btn btn-primary btn-sm"
+                    onClick={() => handleJoinAi(s.value)}
+                    disabled={room.player_count >= room.max_players}
+                  >
+                    加入 {s.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+          <div className="card mb-4">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div>
+                <h3>開始遊戲</h3>
+                <p className="text-muted">
+                  {room.player_count < 3 
+                    ? `需要至少 3 位玩家才能開始（目前 ${room.player_count} 人）` 
+                    : '所有玩家準備後即可開始遊戲'}
+                </p>
+              </div>
+              <button
+                className="btn btn-gold btn-lg"
+                onClick={handleStartGame}
+                disabled={room.player_count < 3}
+              >
+                開始遊戲
+              </button>
+            </div>
+          </div>
+        </>
       )}
 
       {!isHost && (

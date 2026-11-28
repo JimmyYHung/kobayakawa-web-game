@@ -144,10 +144,41 @@ impl RoomService {
         // AI players are auto-ready
         self.persistence.set_player_ready(player_id, true).await.ok();
 
+        // Broadcast player joined and room updated
         if let Some(hub) = &self.ws_hub {
+            // Send PlayerJoined event
+            hub.broadcast_to_room(
+                room.id,
+                crate::ws::message::ServerMessage::PlayerJoined {
+                    player: serde_json::json!({
+                        "id": player_id,
+                        "seat": seat,
+                        "name": player.name,
+                        "controller": "ai",
+                        "is_ready": true,
+                    }),
+                },
+            )
+            .await;
+
+            // Send PlayerReady event for AI
+            hub.broadcast_to_room(
+                room.id,
+                crate::ws::message::ServerMessage::PlayerReady {
+                    player_id,
+                    ready: true,
+                },
+            )
+            .await;
+
+            // Send updated room state
             let player_count = self.repository.count_players(room.id).await.unwrap_or(0);
+            let players = self.persistence.get_players(room.id).await.unwrap_or_default();
             let mut room_resp: crate::routes::rooms::RoomResponse = room.clone().into();
             room_resp.player_count = player_count;
+            room_resp.players = players.into_iter().map(|p| {
+                crate::routes::rooms::PlayerResponse::from(p)
+            }).collect();
             let room_value = serde_json::to_value(&room_resp).unwrap_or_default();
             hub.broadcast_to_room(room.id, crate::ws::message::ServerMessage::RoomUpdated { room: room_value }).await;
         }
@@ -191,6 +222,23 @@ impl RoomService {
                 player.controller,
             )
             .await?;
+
+        // Broadcast player joined event
+        if let Some(hub) = &self.ws_hub {
+            hub.broadcast_to_room(
+                room.id,
+                crate::ws::message::ServerMessage::PlayerJoined {
+                    player: serde_json::json!({
+                        "id": player_id,
+                        "seat": seat,
+                        "name": player.name,
+                        "controller": "human",
+                        "is_ready": false,
+                    }),
+                },
+            )
+            .await;
+        }
 
         Ok((room, player_id, seat, token))
     }
@@ -246,6 +294,18 @@ impl RoomService {
             .ok_or(RoomServiceError::NotFound)?;
 
         self.persistence.set_player_ready(player_id, ready).await?;
+
+        // Broadcast player ready state to room
+        if let Some(hub) = &self.ws_hub {
+            hub.broadcast_to_room(
+                room_id,
+                crate::ws::message::ServerMessage::PlayerReady {
+                    player_id,
+                    ready,
+                },
+            )
+            .await;
+        }
 
         Ok(())
     }
