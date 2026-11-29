@@ -1,4 +1,4 @@
-use axum::{body::Body, http::StatusCode, response::IntoResponse};
+use axum::{http::StatusCode, response::IntoResponse};
 use kobayakawa_web::routes::error::ApiError;
 use serde_json::json;
 use tokio_test::block_on;

@@ -72,12 +72,13 @@ impl DebugConfig {
         if std::env::var("RUST_LOG").is_err() {
             std::env::set_var("RUST_LOG", self.get_rust_log_filter());
         }
-        
+
         // Initialize tracing subscriber
         tracing_subscriber::fmt()
             .with_env_filter(
-                tracing_subscriber::EnvFilter::try_from_default_env()
-                    .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(&self.get_rust_log_filter()))
+                tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                    tracing_subscriber::EnvFilter::new(self.get_rust_log_filter())
+                }),
             )
             .init();
     }
@@ -91,9 +92,18 @@ impl AppConfig {
             .set_default("server.port", 3000)?
             .set_default("database.url", "sqlite:kobayakawa.db?mode=rwc")?
             .set_default("database.max_connections", 10)?
-            .set_default("cors.allowed_origins", vec!["http://localhost:5173", "http://localhost:3000"])?
-            .set_default("cors.allowed_methods", vec!["GET", "POST", "PUT", "DELETE", "OPTIONS"])?
-            .set_default("cors.allowed_headers", vec!["Content-Type", "Authorization", "X-Requested-With"])?
+            .set_default(
+                "cors.allowed_origins",
+                vec!["http://localhost:5173", "http://localhost:3000"],
+            )?
+            .set_default(
+                "cors.allowed_methods",
+                vec!["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            )?
+            .set_default(
+                "cors.allowed_headers",
+                vec!["Content-Type", "Authorization", "X-Requested-With"],
+            )?
             .set_default("cors.allow_credentials", true)?
             .set_default("rate_limit.requests_per_second", 100)?
             .set_default("rate_limit.burst", 200)?

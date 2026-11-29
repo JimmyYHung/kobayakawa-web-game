@@ -1,6 +1,6 @@
 use crate::domain::action::{Action, Keep};
 use crate::domain::ai::{self, AiStrategy, GameStateSnapshot, LegalAction, LegalBet};
-use crate::domain::event::GameEvent;
+use crate::domain::event::{event_types, GameEvent};
 use crate::domain::game::Game;
 use crate::domain::phase::{FlowState, Phase};
 use crate::domain::player::{BetDecision, Player, PlayerController};
@@ -253,7 +253,7 @@ impl GameService {
     /// Handles both Action-phase moves and Betting-phase decisions.
     pub async fn auto_act_if_ai(&self, game_id: Uuid) -> Result<Vec<GameEvent>, GameServiceError> {
         debug_println!(self, "[DEBUG] auto_act_if_ai called for game {}", game_id);
-        
+
         let mut game = match self.game_repo.get(game_id).await? {
             Some(g) => g,
             None => {
@@ -262,13 +262,21 @@ impl GameService {
             }
         };
 
-        debug_println!(self, "[DEBUG] auto_act_if_ai: phase={:?}, current_actor={:?}, current_bettor={:?}", 
-            game.phase, game.current_actor, game.current_bettor);
+        debug_println!(
+            self,
+            "[DEBUG] auto_act_if_ai: phase={:?}, current_actor={:?}, current_bettor={:?}",
+            game.phase,
+            game.current_actor,
+            game.current_bettor
+        );
 
         let is_action_phase = game.phase == Phase::Action;
         let is_betting_phase = game.phase == Phase::Betting;
         if !is_action_phase && !is_betting_phase {
-            debug_println!(self, "[DEBUG] auto_act_if_ai: not in action or betting phase, returning");
+            debug_println!(
+                self,
+                "[DEBUG] auto_act_if_ai: not in action or betting phase, returning"
+            );
             return Ok(vec![]);
         }
 
@@ -281,19 +289,25 @@ impl GameService {
         let actor_id = match actor_id {
             Some(id) => id,
             None => {
-                debug_println!(self, "[DEBUG] auto_act_if_ai: no current actor/bettor, returning");
+                debug_println!(
+                    self,
+                    "[DEBUG] auto_act_if_ai: no current actor/bettor, returning"
+                );
                 return Ok(vec![]);
             }
         };
-        
+
         debug_println!(self, "[DEBUG] auto_act_if_ai: actor_id={}", actor_id);
-        
+
         if !self.is_ai(&game, actor_id) {
             debug_println!(self, "[DEBUG] auto_act_if_ai: actor is not AI, returning");
             return Ok(vec![]);
         }
 
-        debug_println!(self, "[DEBUG] auto_act_if_ai: actor is AI, proceeding with action/bet");
+        debug_println!(
+            self,
+            "[DEBUG] auto_act_if_ai: actor is AI, proceeding with action/bet"
+        );
 
         // FlowState: AI_THINKING -> AI_ACTING.
         self.set_flow_state(&mut game, FlowState::AiThinking)
@@ -356,30 +370,44 @@ impl GameService {
         } else {
             None
         };
-        
+
         debug_println!(self, "[DEBUG] auto_act_if_ai: next_actor={:?}", next_actor);
-        
+
         if let Some(next) = next_actor {
             if self.is_ai(&game, next) {
                 debug_println!(self, "[DEBUG] auto_act_if_ai: next is AI, scheduling");
                 self.schedule_ai_turn(game.id);
             } else {
-                debug_println!(self, "[DEBUG] auto_act_if_ai: next is human, setting PlayerTurn");
+                debug_println!(
+                    self,
+                    "[DEBUG] auto_act_if_ai: next is human, setting PlayerTurn"
+                );
                 self.set_flow_state(&mut game, FlowState::PlayerTurn)
                     .await?;
             }
         } else {
-            debug_println!(self, "[DEBUG] auto_act_if_ai: no next actor, setting PlayerTurn");
+            debug_println!(
+                self,
+                "[DEBUG] auto_act_if_ai: no next actor, setting PlayerTurn"
+            );
             self.set_flow_state(&mut game, FlowState::PlayerTurn)
                 .await?;
         }
 
         // Broadcast final state after AI action completes
         if let Some(hub) = &self.ws_hub {
-            debug_println!(self, "[DEBUG] auto_act_if_ai: broadcasting state to {} players", game.players.len());
+            debug_println!(
+                self,
+                "[DEBUG] auto_act_if_ai: broadcasting state to {} players",
+                game.players.len()
+            );
             for player in &game.players {
                 let visible_state = self.build_visible_state(&game, player.id);
-                debug_println!(self, "[DEBUG] auto_act_if_ai: sending state_updated to player {}", player.id);
+                debug_println!(
+                    self,
+                    "[DEBUG] auto_act_if_ai: sending state_updated to player {}",
+                    player.id
+                );
                 hub.send_to_player(
                     game.room_id,
                     player.id,
@@ -402,9 +430,14 @@ impl GameService {
         player_id: Uuid,
         action: Action,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
-        debug_println!(self, "[DEBUG] process_action called: game_id={}, player_id={}, action={:?}", 
-            game_id, player_id, action);
-        
+        debug_println!(
+            self,
+            "[DEBUG] process_action called: game_id={}, player_id={}, action={:?}",
+            game_id,
+            player_id,
+            action
+        );
+
         let mut game = self
             .game_repo
             .get(game_id)
@@ -417,8 +450,12 @@ impl GameService {
 
         let events = Rules::process_action(&mut game, player_id, action)?;
 
-        debug_println!(self, "[DEBUG] process_action: after Rules::process_action, phase={:?}, events count={}", 
-            game.phase, events.len());
+        debug_println!(
+            self,
+            "[DEBUG] process_action: after Rules::process_action, phase={:?}, events count={}",
+            game.phase,
+            events.len()
+        );
 
         self.persistence.save_game(&game).await?;
         for event in &events {
@@ -438,16 +475,25 @@ impl GameService {
         player_id: Uuid,
         decision: BetDecision,
     ) -> Result<Vec<GameEvent>, GameServiceError> {
-        debug_println!(self, "[DEBUG] process_bet called: game_id={}, player_id={}, decision={:?}", 
-            game_id, player_id, decision);
-        
+        debug_println!(
+            self,
+            "[DEBUG] process_bet called: game_id={}, player_id={}, decision={:?}",
+            game_id,
+            player_id,
+            decision
+        );
+
         let mut game = self
             .game_repo
             .get(game_id)
             .await?
             .ok_or(GameServiceError::NotFound)?;
 
-        debug_println!(self, "[DEBUG] process_bet: current_bettor before={:?}", game.current_bettor);
+        debug_println!(
+            self,
+            "[DEBUG] process_bet: current_bettor before={:?}",
+            game.current_bettor
+        );
 
         if game.get_player(player_id).is_none() {
             return Err(GameServiceError::PlayerNotInGame);
@@ -467,9 +513,13 @@ impl GameService {
 
         // Handle AI scheduling based on current phase
         self.post_action_handoff(&game).await?;
-        
+
         // Broadcast state update (use the already-updated game state)
-        debug_println!(self, "[DEBUG] process_bet: broadcasting state update, phase={:?}", game.phase);
+        debug_println!(
+            self,
+            "[DEBUG] process_bet: broadcasting state update, phase={:?}",
+            game.phase
+        );
         if let Some(hub) = &self.ws_hub {
             for player in &game.players {
                 let visible_state = self.build_visible_state(&game, player.id);
@@ -479,18 +529,39 @@ impl GameService {
                     ServerMessage::StateUpdated { visible_state },
                 )
                 .await;
+                // If this bet triggered reveal, broadcast cards_revealed so clients
+                // can show who won and how many coins right at reveal time.
+                if game.phase == Phase::Reveal {
+                    if let Some(reveal_event) = events
+                        .iter()
+                        .find(|e| e.event_type == event_types::CARDS_REVEALED)
+                    {
+                        hub.send_to_player(
+                            game.room_id,
+                            player.id,
+                            ServerMessage::from_game_event(reveal_event)
+                                .expect("cards_revealed should map to ServerMessage"),
+                        )
+                        .await;
+                    }
+                }
             }
         }
-        
+
         Ok(events)
     }
 
     /// After a human or AI action, if the next actor/bettor is an AI, schedule
     /// its turn; otherwise reset flow state to PlayerTurn.
     async fn post_action_handoff(&self, game: &Game) -> Result<(), GameServiceError> {
-        debug_println!(self, "[DEBUG] post_action_handoff: phase={:?}, current_actor={:?}, current_bettor={:?}", 
-            game.phase, game.current_actor, game.current_bettor);
-        
+        debug_println!(
+            self,
+            "[DEBUG] post_action_handoff: phase={:?}, current_actor={:?}, current_bettor={:?}",
+            game.phase,
+            game.current_actor,
+            game.current_bettor
+        );
+
         let next_is_ai = match game.phase {
             Phase::Action => game
                 .current_actor
@@ -500,7 +571,12 @@ impl GameService {
                 .current_bettor
                 .map(|id| {
                     let is_ai = self.is_ai(game, id);
-                    debug_println!(self, "[DEBUG] Checking if current_bettor {:?} is AI: {}", id, is_ai);
+                    debug_println!(
+                        self,
+                        "[DEBUG] Checking if current_bettor {:?} is AI: {}",
+                        id,
+                        is_ai
+                    );
                     is_ai
                 })
                 .unwrap_or_else(|| {
@@ -509,9 +585,9 @@ impl GameService {
                 }),
             _ => false,
         };
-        
+
         debug_println!(self, "[DEBUG] next_is_ai={}", next_is_ai);
-        
+
         if next_is_ai {
             debug_println!(self, "[DEBUG] Scheduling AI turn for game {}", game.id);
             self.schedule_ai_turn(game.id);
@@ -522,7 +598,11 @@ impl GameService {
                 .get(game.id)
                 .await?
                 .ok_or(GameServiceError::NotFound)?;
-            debug_println!(self, "[DEBUG] Setting flow_state to PlayerTurn, reloaded current_bettor={:?}", g.current_bettor);
+            debug_println!(
+                self,
+                "[DEBUG] Setting flow_state to PlayerTurn, reloaded current_bettor={:?}",
+                g.current_bettor
+            );
             self.set_flow_state(&mut g, FlowState::PlayerTurn).await?;
         }
         Ok(())
@@ -556,6 +636,20 @@ impl GameService {
                     ServerMessage::StateUpdated { visible_state },
                 )
                 .await;
+                // Broadcast cards_revealed (including winner and payout) so clients
+                // can show who won and how many coins right at reveal time.
+                if let Some(reveal_event) = events
+                    .iter()
+                    .find(|e| e.event_type == event_types::CARDS_REVEALED)
+                {
+                    hub.send_to_player(
+                        game.room_id,
+                        player.id,
+                        ServerMessage::from_game_event(reveal_event)
+                            .expect("cards_revealed should map to ServerMessage"),
+                    )
+                    .await;
+                }
             }
         }
 
@@ -594,7 +688,11 @@ impl GameService {
         if game.phase == Phase::Action {
             if let Some(actor) = game.current_actor {
                 if self.is_ai(&game, actor) {
-                    debug_println!(self, "[DEBUG] continue_round: new round started, scheduling AI actor {}", actor);
+                    debug_println!(
+                        self,
+                        "[DEBUG] continue_round: new round started, scheduling AI actor {}",
+                        actor
+                    );
                     self.schedule_ai_turn(game.id);
                 }
             }
@@ -771,7 +869,7 @@ impl GameService {
         if let Some(obj) = visible.as_object_mut() {
             obj.insert("room_code".to_string(), serde_json::json!(room_code));
         }
-        
+
         Ok(Some(visible))
     }
 
@@ -854,7 +952,7 @@ impl GameService {
             "final_winner": game.final_winner,
             "players": players,
             "is_my_turn": game.current_actor == Some(player_id) && game.phase == Phase::Action,
-            "can_bet": game.phase == Phase::Betting 
+            "can_bet": game.phase == Phase::Betting
                 && game.current_bettor == Some(player_id)
                 && game.get_player(player_id).map(|p| p.coins > 0 && p.bet.is_none()).unwrap_or(false),
             "bet_cost": game.bet_cost(),
@@ -960,7 +1058,7 @@ impl GameService {
         if player.pending_draw.is_some() {
             legal.push(LegalAction::DrawAndDiscardKeepHand);
             legal.push(LegalAction::DrawAndDiscardKeepDrawn);
-            return legal;  // ← 只能選擇保留哪張牌
+            return legal; // ← 只能選擇保留哪張牌
         }
 
         // If player hasn't acted yet, they can draw or replace kobayakawa
@@ -987,9 +1085,6 @@ impl GameService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::repositories::game_repository::GameRepository;
-    use crate::repositories::room_repository::RoomRepository;
-    use crate::services::persistence::PersistenceService;
     use sqlx::SqlitePool;
 
     async fn setup_test_db() -> SqlitePool {

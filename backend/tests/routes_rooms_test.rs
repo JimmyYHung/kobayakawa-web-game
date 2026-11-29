@@ -1,6 +1,5 @@
 use axum::{
     body::Body,
-    extract::Extension,
     http::{Method, Request, StatusCode},
     routing::{get, post},
     Router,

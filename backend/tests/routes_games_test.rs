@@ -1,6 +1,5 @@
 use axum::{
     body::Body,
-    extract::Extension,
     http::{Method, Request, StatusCode},
     routing::{get, post},
     Router,
@@ -93,7 +92,6 @@ fn player_request(
 
 /// 建立 3 人房間、所有人 ready、host 開始遊戲，回傳 (router, room_id, game_id, player_ids)。
 async fn setup_started_game(router: &Router) -> (Router, Uuid, Uuid, Vec<Uuid>, Option<Uuid>) {
-    let pool = setup_test_db().await;
     // 注意：這裡新開 pool 不會與 router 內部 pool 共享，無法取得同一 game_id。
     // 改為純透過 HTTP 流程：建立房間 -> 加入 -> ready -> start_game，從回傳取得 game_id。
     let app = router.clone();
@@ -186,7 +184,9 @@ async fn setup_started_game(router: &Router) -> (Router, Uuid, Uuid, Vec<Uuid>, 
     );
     let state_res = app.clone().oneshot(state_req).await.unwrap();
     assert_eq!(state_res.status(), StatusCode::OK);
-    let state_body = axum::body::to_bytes(state_res.into_body(), usize::MAX).await.unwrap();
+    let state_body = axum::body::to_bytes(state_res.into_body(), usize::MAX)
+        .await
+        .unwrap();
     let state_value: serde_json::Value = serde_json::from_slice(&state_body).unwrap();
     let current_actor = state_value["current_actor"]
         .as_str()
@@ -388,7 +388,7 @@ async fn test_process_bet_not_your_turn() {
 async fn test_get_game_state() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, _current_actor) = setup_started_game(&app).await;
 
     let req = player_request(
         &format!("/api/games/{}/state", game_id),
@@ -421,7 +421,7 @@ async fn test_get_game_state_not_found() {
 async fn test_get_game_events() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, _current_actor) = setup_started_game(&app).await;
 
     let req = player_request(
         &format!("/api/games/{}/events", game_id),
@@ -437,20 +437,18 @@ async fn test_get_game_events() {
 async fn test_set_player_controller_to_ai() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, _current_actor) = setup_started_game(&app).await;
 
-    let body = Some(
-        json!({
-            "player_id": player_ids[1],
-            "controller": PlayerController::Ai { strategy: 1 }
-        })
-        .to_string(),
-    );
+    let body = json!({
+        "player_id": player_ids[1],
+        "controller": PlayerController::Ai { strategy: 1 }
+    })
+    .to_string();
     let req = Request::builder()
         .uri(format!("/api/games/{}/controller", game_id))
         .method(Method::POST)
         .header("content-type", "application/json")
-        .body(Body::from(body.unwrap()))
+        .body(Body::from(body))
         .unwrap();
     let res = app.clone().oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
@@ -460,7 +458,7 @@ async fn test_set_player_controller_to_ai() {
 async fn test_resolve_round() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, _current_actor) = setup_started_game(&app).await;
 
     // 所有玩家完成動作
     for pid in &player_ids {

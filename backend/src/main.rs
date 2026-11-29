@@ -1,17 +1,19 @@
 #![allow(dead_code, unused_variables, unused_mut)]
-use kobayakawa_web::config::AppConfig;
-use kobayakawa_web::repositories::{game_repository::GameRepository, room_repository::RoomRepository};
-use kobayakawa_web::health;
-use kobayakawa_web::routes::{games, rooms, ws as ws_routes};
-use kobayakawa_web::services::{
-    game_service::GameService, persistence::PersistenceService, room_service::RoomService,
-};
-use kobayakawa_web::ws::hub::WsHub;
 use axum::{
     middleware,
     routing::{get, post},
     Router,
 };
+use kobayakawa_web::config::AppConfig;
+use kobayakawa_web::health;
+use kobayakawa_web::repositories::{
+    game_repository::GameRepository, room_repository::RoomRepository,
+};
+use kobayakawa_web::routes::{games, rooms, ws as ws_routes};
+use kobayakawa_web::services::{
+    game_service::GameService, persistence::PersistenceService, room_service::RoomService,
+};
+use kobayakawa_web::ws::hub::WsHub;
 use tokio::signal;
 use tower::ServiceBuilder;
 use tower_http::{
@@ -49,14 +51,14 @@ async fn main() -> anyhow::Result<()> {
             config.database.url.clone()
         };
     let pool = sqlx::SqlitePool::connect(&db_url).await?;
-    
+
     if debug_enabled {
         info!("Database connected: {}", config.database.url);
     }
 
     // Run migrations
     sqlx::migrate!("./migrations").run(&pool).await?;
-    
+
     if debug_enabled {
         info!("Migrations completed");
     }
@@ -148,8 +150,7 @@ async fn main() -> anyhow::Result<()> {
     let static_dir = std::env::var("STATIC_DIR").unwrap_or_else(|_| "static".to_string());
     let portal_index = format!("{static_dir}/portal/index.html");
     let game_index = format!("{static_dir}/kobayakawa/index.html");
-    let static_service = ServeDir::new(&static_dir)
-        .fallback(ServeFile::new(portal_index.clone()));
+    let static_service = ServeDir::new(&static_dir).fallback(ServeFile::new(portal_index.clone()));
 
     let app = Router::new()
         // Health checks
@@ -161,8 +162,7 @@ async fn main() -> anyhow::Result<()> {
         // Kobayakawa SPA: /kobayakawa and /kobayakawa/* -> its index.html.
         .nest_service(
             "/kobayakawa",
-            ServeDir::new(format!("{static_dir}/kobayakawa"))
-                .fallback(ServeFile::new(game_index)),
+            ServeDir::new(format!("{static_dir}/kobayakawa")).fallback(ServeFile::new(game_index)),
         )
         // Portal SPA: /portal and /portal/* -> its index.html.
         .nest_service(
@@ -184,7 +184,7 @@ async fn main() -> anyhow::Result<()> {
 
     // Start server
     let addr = config.server_addr();
-    
+
     if debug_enabled {
         info!("Starting server on {}", addr);
     }

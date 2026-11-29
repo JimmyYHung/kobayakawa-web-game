@@ -47,7 +47,7 @@ mod tests {
         assert!(Phase::Betting.can_bet());
         assert!(!Phase::Action.can_bet());
         assert!(Phase::Setup.is_playing());
-        assert!(Phase::Finished.is_playing() == false);
+        assert!(!Phase::Finished.is_playing());
     }
 }
 

@@ -256,9 +256,11 @@ async fn test_update_settings_host() {
 
     let (room, host_id, _) = service.create_room("Host".to_string(), 4).await.unwrap();
 
-    let mut settings = RoomSettings::default();
-    settings.keep_starting_player_on_no_bet = false;
-    settings.final_tiebreaker = kobayakawa_web::domain::room::FinalTiebreaker::Shared;
+    let settings = RoomSettings {
+        keep_starting_player_on_no_bet: false,
+        final_tiebreaker: kobayakawa_web::domain::room::FinalTiebreaker::Shared,
+        ..Default::default()
+    };
 
     let updated = service
         .update_settings(room.id, host_id, settings)

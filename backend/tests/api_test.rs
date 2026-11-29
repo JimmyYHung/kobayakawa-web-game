@@ -2,7 +2,6 @@ use kobayakawa_web::repositories::room_repository::RoomRepository;
 use kobayakawa_web::services::persistence::PersistenceService;
 use kobayakawa_web::services::room_service::RoomService;
 use sqlx::SqlitePool;
-use uuid::Uuid;
 
 async fn setup_test_db() -> SqlitePool {
     let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
@@ -90,7 +89,7 @@ async fn test_leave_room_host_transfer() {
         .join_room(&room.code, "Player2".to_string())
         .await
         .unwrap();
-    let (_, player3_id, _, _) = room_service
+    let (_, _player3_id, _, _) = room_service
         .join_room(&room.code, "Player3".to_string())
         .await
         .unwrap();
@@ -136,7 +135,7 @@ async fn test_set_ready() {
     let room_repo = RoomRepository::new(persistence.clone());
     let room_service = RoomService::new(room_repo, persistence);
 
-    let (room, host_id, _) = room_service
+    let (room, _host_id, _) = room_service
         .create_room("Host".to_string(), 4)
         .await
         .unwrap();

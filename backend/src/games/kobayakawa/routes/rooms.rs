@@ -128,7 +128,11 @@ pub async fn create_room(
         .await?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
-    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
+    let players = room_service
+        .persistence
+        .get_players(room.id)
+        .await
+        .unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
     room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
@@ -150,7 +154,11 @@ pub async fn get_room(
         .ok_or_else(|| ApiError::NotFound("Room not found".to_string()))?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
-    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
+    let players = room_service
+        .persistence
+        .get_players(room.id)
+        .await
+        .unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
     room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
@@ -168,7 +176,11 @@ pub async fn get_room_by_code(
         .ok_or_else(|| ApiError::NotFound("Room not found".to_string()))?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
-    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
+    let players = room_service
+        .persistence
+        .get_players(room.id)
+        .await
+        .unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
     room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
@@ -190,7 +202,11 @@ pub async fn join_room(
         room_service.join_room(&room.code, req.player_name).await?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
-    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
+    let players = room_service
+        .persistence
+        .get_players(room.id)
+        .await
+        .unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
     room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
@@ -252,7 +268,11 @@ pub async fn update_settings(
         .update_settings(room_id, player_id, req.settings)
         .await?;
     let player_count = room_service.repository.count_players(room.id).await?;
-    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
+    let players = room_service
+        .persistence
+        .get_players(room.id)
+        .await
+        .unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
     room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
@@ -268,7 +288,11 @@ pub async fn join_ai_by_code(
     let (room, player_id, seat) = room_service.join_ai(&code, req.strategy).await?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
-    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
+    let players = room_service
+        .persistence
+        .get_players(room.id)
+        .await
+        .unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
     room_resp.players = players.into_iter().map(PlayerResponse::from).collect();
@@ -288,7 +312,11 @@ pub async fn join_room_by_code(
     let (room, player_id, seat, token) = room_service.join_room(&code, req.player_name).await?;
 
     let player_count = room_service.repository.count_players(room.id).await?;
-    let players = room_service.persistence.get_players(room.id).await.unwrap_or_default();
+    let players = room_service
+        .persistence
+        .get_players(room.id)
+        .await
+        .unwrap_or_default();
     let mut room_resp: RoomResponse = room.into();
     room_resp.player_count = player_count;
     room_resp.players = players.into_iter().map(PlayerResponse::from).collect();

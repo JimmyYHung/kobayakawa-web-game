@@ -1,9 +1,9 @@
 use crate::domain::player::PlayerController;
-use crate::services::game_service::GameService;
-use crate::ws::hub::WsHub;
 use crate::domain::room::{Room, RoomSettings, RoomStatus};
 use crate::repositories::room_repository::RoomRepository;
+use crate::services::game_service::GameService;
 use crate::services::persistence::PersistenceService;
+use crate::ws::hub::WsHub;
 use argon2::password_hash::{rand_core::OsRng, SaltString};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use chrono::Utc;
@@ -142,7 +142,10 @@ impl RoomService {
             .await?;
 
         // AI players are auto-ready
-        self.persistence.set_player_ready(player_id, true).await.ok();
+        self.persistence
+            .set_player_ready(player_id, true)
+            .await
+            .ok();
 
         // Broadcast player joined and room updated
         if let Some(hub) = &self.ws_hub {
@@ -173,14 +176,23 @@ impl RoomService {
 
             // Send updated room state
             let player_count = self.repository.count_players(room.id).await.unwrap_or(0);
-            let players = self.persistence.get_players(room.id).await.unwrap_or_default();
+            let players = self
+                .persistence
+                .get_players(room.id)
+                .await
+                .unwrap_or_default();
             let mut room_resp: crate::routes::rooms::RoomResponse = room.clone().into();
             room_resp.player_count = player_count;
-            room_resp.players = players.into_iter().map(|p| {
-                crate::routes::rooms::PlayerResponse::from(p)
-            }).collect();
+            room_resp.players = players
+                .into_iter()
+                .map(crate::routes::rooms::PlayerResponse::from)
+                .collect();
             let room_value = serde_json::to_value(&room_resp).unwrap_or_default();
-            hub.broadcast_to_room(room.id, crate::ws::message::ServerMessage::RoomUpdated { room: room_value }).await;
+            hub.broadcast_to_room(
+                room.id,
+                crate::ws::message::ServerMessage::RoomUpdated { room: room_value },
+            )
+            .await;
         }
 
         Ok((room, player_id, seat))
@@ -299,10 +311,7 @@ impl RoomService {
         if let Some(hub) = &self.ws_hub {
             hub.broadcast_to_room(
                 room_id,
-                crate::ws::message::ServerMessage::PlayerReady {
-                    player_id,
-                    ready,
-                },
+                crate::ws::message::ServerMessage::PlayerReady { player_id, ready },
             )
             .await;
         }
@@ -328,7 +337,10 @@ impl RoomService {
 
         // Check all players ready (host is implicitly ready)
         let players = self.persistence.get_players(room_id).await?;
-        if !players.iter().all(|p| p.is_ready || Some(p.id) == room.host_player_id) {
+        if !players
+            .iter()
+            .all(|p| p.is_ready || Some(p.id) == room.host_player_id)
+        {
             return Err(RoomServiceError::InvalidPlayerCount); // Using as "not all ready"
         }
 
@@ -339,7 +351,10 @@ impl RoomService {
         self.repository.update(&updated_room).await?;
 
         let game_id = if let Some(gs) = &self.game_service {
-            gs.create_game(room_id).await.map_err(|_| RoomServiceError::Internal("create game failed".to_string()))?.id
+            gs.create_game(room_id)
+                .await
+                .map_err(|_| RoomServiceError::Internal("create game failed".to_string()))?
+                .id
         } else {
             Uuid::new_v4()
         };

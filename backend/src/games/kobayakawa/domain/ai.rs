@@ -136,7 +136,11 @@ impl<R: Rng + Send + 'static> AiStrategy for RandomStrategy<R> {
             LegalBet::Fight => BetDecision::Fight,
             LegalBet::Pass => BetDecision::Pass,
         };
-        ai_debug!("strategy=random choose_bet={:?} (legal={:?})", decision, legal);
+        ai_debug!(
+            "strategy=random choose_bet={:?} (legal={:?})",
+            decision,
+            legal
+        );
         decision
     }
 }
@@ -180,20 +184,20 @@ impl AiStrategy for HeuristicStrategy {
     }
     fn choose_bet(&self, snapshot: &GameStateSnapshot, legal: &[LegalBet]) -> BetDecision {
         let hand = snapshot.self_hand.unwrap_or(0);
-        
+
         // Prefer Fight if hand is strong AND Fight is legal
         let preferred = if hand >= 8 {
             BetDecision::Fight
         } else {
             BetDecision::Pass
         };
-        
+
         // Fall back to Pass if preferred decision is not legal
         let decision = match preferred {
             BetDecision::Fight if legal.contains(&LegalBet::Fight) => BetDecision::Fight,
             _ => BetDecision::Pass,
         };
-        
+
         ai_debug!(
             "strategy=heuristic choose_bet={:?} (hand={}, legal={:?})",
             decision,
@@ -338,7 +342,11 @@ mod tests {
         let snap = snap_betting(Some(9), None);
         let legal = vec![LegalBet::Pass]; // Only Pass is legal
         let decision = s.choose_bet(&snap, &legal);
-        assert_eq!(decision, BetDecision::Pass, "Must respect legal options even with high hand");
+        assert_eq!(
+            decision,
+            BetDecision::Pass,
+            "Must respect legal options even with high hand"
+        );
     }
 
     #[test]

@@ -79,7 +79,7 @@ async fn test_create_game_deals_cards() {
 
 #[tokio::test]
 async fn test_process_action_draw_and_keep() {
-    let (service, game_id, player_ids) = setup_game_service().await;
+    let (service, game_id, _player_ids) = setup_game_service().await;
 
     // 取得實際的行動者（setup_game 隨機選擇）
     let game = service.get_game(game_id).await.unwrap().unwrap();
@@ -142,7 +142,7 @@ async fn test_process_bet() {
     let (service, game_id, player_ids) = setup_game_service().await;
 
     // 所有玩家完成動作進入 betting
-    for pid in &player_ids {
+    for _pid in &player_ids {
         // 取得目前 actor 並讓他完成動作
         loop {
             let game = service.get_game(game_id).await.unwrap().unwrap();
@@ -230,7 +230,7 @@ async fn test_set_player_controller_to_ai() {
 
 #[tokio::test]
 async fn test_handle_action_timeout() {
-    let (service, game_id, player_ids) = setup_game_service().await;
+    let (service, game_id, _player_ids) = setup_game_service().await;
 
     // 取得實際的行動者
     let game = service.get_game(game_id).await.unwrap().unwrap();
@@ -249,7 +249,7 @@ async fn test_handle_bet_timeout() {
     let (service, game_id, player_ids) = setup_game_service().await;
 
     // 進入 betting 階段
-    for pid in &player_ids {
+    for _pid in &player_ids {
         loop {
             let game = service.get_game(game_id).await.unwrap().unwrap();
             if game.phase != Phase::Action {
@@ -267,7 +267,7 @@ async fn test_handle_bet_timeout() {
         }
     }
 
-    let game = service.get_game(game_id).await.unwrap().unwrap();
+    let _game = service.get_game(game_id).await.unwrap().unwrap();
     // Betting 階段沒有 turn 檢查，任一玩家皆可超時處理
     let bettor = player_ids[0];
 
