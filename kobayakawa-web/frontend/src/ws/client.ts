@@ -18,7 +18,7 @@ type ServerMessage =
   | { type: 'kobayakawa_replaced'; old_kobayakawa: number | null; new_kobayakawa: number }
   | { type: 'bet_submitted'; player_id: string; decision: 'fight' | 'pass' }
   | { type: 'all_bets_submitted' }
-  | { type: 'cards_revealed'; revealed: any[] }
+  | { type: 'cards_revealed'; revealed: any[]; winner: string | null; winner_seat: number | null; pot_awarded: number }
   | { type: 'round_resolved'; winner: string | null; details: any }
   | { type: 'game_finished'; winner: string | null; final_scores: any[] }
   | { type: 'error'; code: string; message: string; request_id: string | null }
@@ -47,7 +47,10 @@ class WebSocketClient {
   private isConnecting = false;
   private listeners: Map<string, Set<(msg: ServerMessage) => void>> = new Map();
 
-    connect(roomId: string, playerId: string, token: string) {
+  connect(roomId: string, playerId: string, token: string) {
+    // Already connected: keep the existing socket instead of opening a second one.
+    if (this.ws?.readyState === WebSocket.OPEN) return;
+
     this.roomId = roomId;
     this.playerId = playerId;
     this.token = token;

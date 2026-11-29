@@ -72,6 +72,7 @@ const [error, setError] = useState<string | null>(null);
 const [actionLoading, setActionLoading] = useState(false);
 const [showReplay, setShowReplay] = useState(false);
 const [replayData, setReplayData] = useState<{ winner: string | null; details: Record<string, unknown> } | null>(null);
+const [revealResult, setRevealResult] = useState<{ winner: string | null; winnerSeat: number | null; potAwarded: number } | null>(null);
 
   // Keep the derived AI overlay in sync with the authoritative server state.
   useEffect(() => {
@@ -120,7 +121,34 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
       if (shouldLogStateChanges()) {
         console.log('[GameRoom] Received state_updated:', msg.visible_state);
       }
-      useGameStore.getState().setGame(toGameState(msg.visible_state as GameStateResponse));
+      const visibleState = msg.visible_state as GameStateResponse;
+      useGameStore.getState().setGame(toGameState(visibleState));
+
+      // 若已進入 reveal 但尚未收到 cards_revealed（例如第一回合 WS 訊息尚未送達），
+      // 透過 REST API 補抓事件，確保贏家與金幣能正確顯示。
+      if (visibleState.phase === 'reveal' && revealResult === null) {
+        gameApi.getEvents(gameId, playerId).then(({ events }) => {
+          const revealEvent = events.find(
+            (e) => e.phase === 'reveal' && e.event_type === 'cards_revealed'
+          );
+          if (revealEvent) {
+            const p = revealEvent.payload as Record<string, unknown>;
+            setRevealResult({
+              winner: (p['winner'] as string) ?? null,
+              winnerSeat: (p['winner_seat'] as number) ?? null,
+              potAwarded: (p['pot_awarded'] as number) ?? 0,
+            });
+          }
+        });
+      }
+    });
+
+    const unsubCardsRevealed = wsClient.on('cards_revealed', (msg) => {
+      setRevealResult({
+        winner: msg.winner ?? null,
+        winnerSeat: msg.winner_seat ?? null,
+        potAwarded: msg.pot_awarded ?? 0,
+      });
     });
 
     const unsubPhase = wsClient.on('phase_changed', (msg) => {
@@ -149,6 +177,7 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
 
     return () => {
       unsubState();
+      unsubCardsRevealed();
       unsubPhase();
       unsubTurn();
       unsubRoundResolved();
@@ -403,6 +432,54 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
               onBet={handleBet}
             />
           ))}
+          {/* Reveal Phase - Continue Button (placed to the right of the rightmost player) */}
+          {game.phase === 'reveal' && !isAiActive && (
+            <div style={{ 
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              minWidth: 260,
+              padding: '20px',
+              background: 'linear-gradient(135deg, #fff9e6 0%, #ffe4b5 100%)',
+              border: '2px solid var(--color-gold)',
+              borderRadius: 'var(--radius-md)',
+              boxShadow: 'var(--shadow-md)'
+            }}>
+              <h3 style={{ color: 'var(--color-gold-dark)', marginBottom: '12px', fontSize: '20px', textAlign: 'center' }}>
+                🎴 手牌揭露
+              </h3>
+              <p style={{ marginBottom: '12px', fontSize: '15px', color: 'var(--color-text)', textAlign: 'center' }}>
+                所有參戰玩家的手牌已揭露，請確認結果
+              </p>
+              {revealResult && (
+                <div style={{ marginBottom: '16px', fontSize: '16px', lineHeight: '1.7', textAlign: 'center' }}>
+                  {revealResult.winner !== null && revealResult.winnerSeat !== null ? (
+                    <>
+                      <p style={{ margin: 0, fontWeight: '700', color: 'var(--color-gold-dark)' }}>
+                        🏆 本回合贏家：{revealResult.winnerSeat} 號（
+                        {playersInOrder.find((p) => p.id === revealResult.winner)?.name ?? '未知'}）
+                      </p>
+                      <p style={{ margin: 0, color: 'var(--color-text)' }}>
+                        獲得 {revealResult.potAwarded} 金幣
+                      </p>
+                    </>
+                  ) : (
+                    <p style={{ margin: 0, color: 'var(--color-text)' }}>
+                      本回合無人參戰，獎池保留
+                    </p>
+                  )}
+                </div>
+              )}
+              <button
+                className="btn btn-primary"
+                style={{ fontSize: '16px', padding: '10px 24px' }}
+                onClick={handleContinueRound}
+                disabled={actionLoading}
+              >
+                {actionLoading ? '處理中...' : '繼續 →'}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Action Buttons for current player */}
@@ -496,31 +573,6 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
           </div>
         )}
 
-        {/* Reveal Phase - Continue Button */}
-        {game.phase === 'reveal' && !isAiActive && (
-          <div className="card mb-4" style={{ 
-            background: 'linear-gradient(135deg, #fff9e6 0%, #ffe4b5 100%)', 
-            borderColor: 'var(--color-gold)', 
-            textAlign: 'center',
-            padding: '24px'
-          }}>
-            <h3 style={{ color: 'var(--color-gold-dark)', marginBottom: '16px', fontSize: '24px' }}>
-              🎴 手牌揭露
-            </h3>
-            <p style={{ marginBottom: '20px', fontSize: '16px', color: 'var(--color-text)' }}>
-              所有參戰玩家的手牌已揭露，請確認結果
-            </p>
-            <button
-              className="btn btn-primary"
-              style={{ fontSize: '18px', padding: '12px 32px' }}
-              onClick={handleContinueRound}
-              disabled={actionLoading}
-            >
-              {actionLoading ? '處理中...' : '繼續 →'}
-            </button>
-          </div>
-        )}
-
         {/* Event Log */}
         <div className="event-log">
           <div style={{ fontWeight: '700', marginBottom: '8px', color: 'var(--color-secondary)' }}>
@@ -539,7 +591,10 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
             </h3>
             {replayData.winner && (
               <div style={{ textAlign: 'center', marginBottom: '16px' }}>
-                <p>贏家：{String(replayData.details.winner_seat ?? '未知')}</p>
+                <p>
+                  贏家：{String(replayData.details.winner_seat ?? '未知')} 號（
+                  {playersInOrder.find((p) => p.id === replayData.winner)?.name ?? '未知'}）
+                </p>
                 <p>
                   手牌：{String(replayData.details.winner_hand ?? '')} →
                   有效值：{String(replayData.details.winner_effective ?? '')}

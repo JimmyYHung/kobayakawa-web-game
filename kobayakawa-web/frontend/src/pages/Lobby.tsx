@@ -59,8 +59,7 @@ export default function Lobby() {
       try {
         const data = await roomApi.getByCode(roomCode!);
         setRoom(data);
-        const ready = new Set<string>(data.players.filter(p => p.is_ready).map(p => p.id));
-        setReadyPlayers(ready);
+        setReadyPlayers(new Set<string>(data.players.filter(p => p.is_ready).map(p => p.id)));
       } catch (err) {
         console.error('Failed to refresh room:', err);
       }
@@ -75,8 +74,7 @@ export default function Lobby() {
         try {
           const data = await roomApi.getByCode(roomCode!);
           setRoom(data);
-          const ready = new Set<string>(data.players.filter(p => p.is_ready).map(p => p.id));
-          setReadyPlayers(ready);
+          setReadyPlayers(new Set<string>(data.players.filter(p => p.is_ready).map(p => p.id)));
         } catch (err) {
           console.error('Failed to refresh room:', err);
         }
@@ -111,8 +109,7 @@ export default function Lobby() {
         setRoom(data);
         setSettings(data.settings);
         // Initialize ready players set
-        const ready = new Set<string>(data.players.filter(p => p.is_ready).map(p => p.id));
-        setReadyPlayers(ready);
+        setReadyPlayers(new Set<string>(data.players.filter(p => p.is_ready).map(p => p.id)));
         // Set current player's ready status
         const currentPlayer = data.players.find(p => p.id === playerId);
         if (currentPlayer) {
@@ -203,7 +200,7 @@ export default function Lobby() {
   const isHost = room?.host_player_id === playerId;
 
   // 真人玩家（不含房主，房主視為已準備）必須全部準備完成才能開始
-  const humanPlayers = room?.players.filter((p) => p.controller !== 'ai') ?? [];
+  const humanPlayers = room?.players?.filter((p) => p.controller !== 'ai') ?? [];
   const allHumansReady = humanPlayers.every(
     (p) => p.id === room?.host_player_id || readyPlayers.has(p.id) || p.is_ready
   );
@@ -264,7 +261,7 @@ export default function Lobby() {
       <div className="card mb-4">
         <h3 style={{ marginBottom: '16px' }}>玩家列表</h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '12px' }}>
-          {room.players.map((p) => {
+          {(room.players ?? []).map((p) => {
             const isPlayerReady = readyPlayers.has(p.id) || p.is_ready;
             const isPlayerHost = p.id === room.host_player_id;
             return (
@@ -294,7 +291,7 @@ export default function Lobby() {
               </div>
             );
           })}
-          {room.players.length === 0 && (
+          {(room.players ?? []).length === 0 && (
             <div className="player-area" style={{ opacity: 0.5 }}>
               <p className="player-name">等待玩家加入...</p>
             </div>

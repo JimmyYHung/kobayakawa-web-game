@@ -16,11 +16,14 @@ vi.mock('../state/authStore', () => ({
   useAuthStore: vi.fn(),
 }));
 vi.mock('../ws/client', () => ({
-  useWebSocket: vi.fn(() => ({
+  wsClient: {
     connect: vi.fn(),
     disconnect: vi.fn(),
+    send: vi.fn(),
     on: vi.fn(() => vi.fn()),
-  })),
+    onAny: vi.fn(() => vi.fn()),
+    isConnected: vi.fn(() => false),
+  },
 }));
 vi.mock('react-router-dom', () => ({
   useParams: vi.fn(),
@@ -29,13 +32,11 @@ vi.mock('react-router-dom', () => ({
 
 import { roomApi } from '../api/client';
 import { useAuthStore } from '../state/authStore';
-import { useWebSocket } from '../ws/client';
 import { useParams, useNavigate } from 'react-router-dom';
 
 const mockUseParams = vi.mocked(useParams);
 const mockUseNavigate = vi.mocked(useNavigate);
 const mockUseAuthStore = vi.mocked(useAuthStore);
-const mockUseWebSocket = vi.mocked(useWebSocket);
 
 const baseRoom = {
   id: 'room-1',
@@ -76,15 +77,6 @@ function renderLobby(overrides: {
     token,
     clearAuth: vi.fn(),
   });
-  mockUseWebSocket.mockReturnValue({
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-    send: vi.fn(),
-    on: vi.fn(() => vi.fn()),
-    onAny: vi.fn(() => vi.fn()),
-    isConnected: vi.fn(() => false),
-  } as any);
-
   (roomApi.getByCode as ReturnType<typeof vi.fn>).mockResolvedValue(room);
   (roomApi.setReady as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
   (roomApi.startGame as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);

@@ -13,12 +13,9 @@ vi.mock('../state/authStore', () => ({
   useAuthStore: vi.fn(),
 }));
 vi.mock('../ws/client', () => ({
-  useWebSocket: vi.fn(() => ({
+  wsClient: {
     connect: vi.fn(),
     disconnect: vi.fn(),
-    on: vi.fn(() => vi.fn()),
-  })),
-  wsClient: {
     on: vi.fn(() => vi.fn()),
   },
 }));
@@ -37,7 +34,6 @@ vi.mock('react-router-dom', () => ({
 
 import { gameApi } from '../api/client';
 import { useAuthStore } from '../state/authStore';
-import { useWebSocket } from '../ws/client';
 import {
   useGameStore,
   useCurrentPlayer,
@@ -51,7 +47,6 @@ import { useParams, useNavigate } from 'react-router-dom';
 const mockUseParams = vi.mocked(useParams);
 const mockUseNavigate = vi.mocked(useNavigate);
 const mockUseAuthStore = vi.mocked(useAuthStore);
-const mockUseWebSocket = vi.mocked(useWebSocket);
 const mockUseGameStore = vi.mocked(useGameStore);
 const mockUseCurrentPlayer = vi.mocked(useCurrentPlayer);
 const mockUsePlayersInOrder = vi.mocked(usePlayersInOrder);
@@ -134,15 +129,6 @@ function renderGameRoom(overrides: {
     roomId,
     token,
   });
-  mockUseWebSocket.mockReturnValue({
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-    send: vi.fn(),
-    on: vi.fn(() => vi.fn()),
-    onAny: vi.fn(() => vi.fn()),
-    isConnected: vi.fn(() => false),
-  } as any);
-
   const storeState = {
     game,
     pendingDrawCard,
