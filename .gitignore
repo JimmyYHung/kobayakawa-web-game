@@ -32,6 +32,7 @@ kobayakawa-web/frontend/node_modules/
 kobayakawa-web/frontend/dist/
 kobayakawa-web/frontend/.vite/
 kobayakawa-web/static/
+static/
 
 # Logs
 *.log

@@ -1,0 +1,89 @@
+[package]
+name = "kobayakawa-web"
+version = "0.1.0"
+edition = "2021"
+description = "Web version of Kobayakawa board game built with Rust + Axum"
+license = "MIT"
+
+[dependencies]
+# Web framework
+axum = { version = "0.7", features = ["ws", "multipart", "json", "form"] }
+axum-extra = { version = "0.9", features = ["cookie", "cookie-signed"] }
+tokio = { version = "1.38", features = ["full"] }
+tower = { version = "0.4", features = ["util"] }
+tower-http = { version = "0.5", features = ["cors", "compression-full", "trace", "fs", "request-id"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_with = "3.4"
+
+# UUID
+uuid = { version = "1.7", features = ["v4", "v7", "serde", "fast-rng"] }
+
+# Random
+rand = "0.8"
+rand_chacha = "0.3"
+
+# Error handling
+thiserror = "1.0"
+anyhow = "1.0"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "ansi"] }
+
+# Database
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite", "chrono", "uuid", "migrate"] }
+sqlx-cli = { version = "0.8", optional = true }
+
+# Time
+chrono = { version = "0.4", features = ["serde"] }
+
+# Config
+config = { version = "0.14", features = ["toml"] }
+
+# Password hashing
+argon2 = { version = "0.5", features = ["password-hash"] }
+password-hash = "0.4"
+
+# Rate limiting
+governor = { version = "0.6", features = ["std"] }
+
+# OpenAPI
+utoipa = { version = "4.1", features = ["axum_extras", "chrono", "uuid"] }
+utoipa-swagger-ui = { version = "7.0", features = ["axum"] }
+
+# Validation
+validator = { version = "0.17", features = ["derive"] }
+
+# Futures
+futures = "0.3"
+
+# Frontend assets (for embedded static files)
+rust-embed = { version = "8.3", features = ["axum"] }
+
+[dev-dependencies]
+tokio-test = "0.4"
+mockall = "0.12"
+pretty_assertions = "1.4"
+wiremock = "0.5"
+
+[[bin]]
+name = "kobayakawa-web"
+path = "src/main.rs"
+
+[lib]
+name = "kobayakawa_web"
+path = "src/lib.rs"
+
+[profile.release]
+lto = true
+opt-level = 3
+codegen-units = 1
+
+[profile.dev]
+debug = true
+
+[workspace]
+members = ["."]
