@@ -235,6 +235,15 @@ body {
   min-height: 60px;
 }
 
+.player-hand .card {
+  font-size: 36px;
+  font-weight: 700;
+  color: var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .playing-card {
   width: 56px;
   height: 80px;
@@ -244,7 +253,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
+  font-size: 36px;
   font-weight: 700;
   color: var(--color-primary);
   box-shadow: var(--shadow-sm);
@@ -265,7 +274,7 @@ body {
 .playing-card.kobayakawa {
   width: 70px;
   height: 100px;
-  font-size: 32px;
+  font-size: 48px;
   border-color: var(--color-gold);
   background: linear-gradient(135deg, #fff9e6 0%, #fff3cc 100%);
   box-shadow: 0 0 15px rgba(243, 156, 18, 0.3);
@@ -633,16 +642,20 @@ body {
   min-height: 0 !important;
 }
 
+.game-room-shell .player-hand .card {
+  font-size: 28px !important;
+}
+
 .game-room-shell .playing-card {
   width: 44px !important;
   height: 62px !important;
-  font-size: 18px !important;
+  font-size: 28px !important;
 }
 
 .game-room-shell .playing-card.kobayakawa {
   width: 52px !important;
   height: 74px !important;
-  font-size: 24px !important;
+  font-size: 36px !important;
 }
 
 .game-room-shell .pot-area {
