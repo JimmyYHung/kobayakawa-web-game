@@ -1,6 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './state/authStore';
-import GameSelectPage from './pages/GameSelectPage';
 import Landing from './pages/Landing';
 import Lobby from './pages/Lobby';
 import GameRoom from './pages/GameRoom';
@@ -21,7 +20,9 @@ function App() {
   return (
     <div className="app">
       <Routes>
-        <Route path="/" element={<GameSelectPage />} />
+        {/* Game selection lives in the standalone portal; the game root
+            redirects straight into Kobayakawa. */}
+        <Route path="/" element={<Navigate to="/kobayakawa" replace />} />
         <Route path="/kobayakawa" element={<Landing />} />
         <Route path="/join/:roomCode" element={<JoinByCode />} />
         <Route
