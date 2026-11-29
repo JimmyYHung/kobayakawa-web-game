@@ -174,7 +174,7 @@ export default function Lobby() {
 
   const handleCopyInvite = async () => {
     if (!room) return;
-    const url = `${window.location.origin}/room/${room.code}`;
+    const url = `${window.location.origin}/join/${room.code}`;
     await navigator.clipboard.writeText(url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -201,6 +201,13 @@ export default function Lobby() {
   };
 
   const isHost = room?.host_player_id === playerId;
+
+  // 真人玩家（不含房主，房主視為已準備）必須全部準備完成才能開始
+  const humanPlayers = room?.players.filter((p) => p.controller !== 'ai') ?? [];
+  const allHumansReady = humanPlayers.every(
+    (p) => p.id === room?.host_player_id || readyPlayers.has(p.id) || p.is_ready
+  );
+  const canStart = room ? room.player_count >= 3 && allHumansReady : false;
 
   if (loading) {
     return (
@@ -332,12 +339,12 @@ export default function Lobby() {
                 </p>
               </div>
               <button
-                className="btn btn-gold btn-lg"
-                onClick={handleStartGame}
-                disabled={room.player_count < 3}
-              >
-                開始遊戲
-              </button>
+                  className="btn btn-gold btn-lg"
+                  onClick={handleStartGame}
+                  disabled={!canStart}
+                >
+                  開始遊戲
+                </button>
             </div>
           </div>
         </>

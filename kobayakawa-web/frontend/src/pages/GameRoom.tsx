@@ -338,7 +338,7 @@ const [replayData, setReplayData] = useState<{ winner: string | null; details: R
   ) : null;
 
   return (
-    <div className="main-content">
+    <div className="main-content game-room-shell">
       {debugInfo}
       {/* Error banner */}
       {error && (

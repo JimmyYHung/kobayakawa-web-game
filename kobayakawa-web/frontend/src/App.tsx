@@ -4,6 +4,7 @@ import GameSelectPage from './pages/GameSelectPage';
 import Landing from './pages/Landing';
 import Lobby from './pages/Lobby';
 import GameRoom from './pages/GameRoom';
+import JoinByCode from './pages/JoinByCode';
 import NotFound from './pages/NotFound';
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
@@ -22,6 +23,7 @@ function App() {
       <Routes>
         <Route path="/" element={<GameSelectPage />} />
         <Route path="/kobayakawa" element={<Landing />} />
+        <Route path="/join/:roomCode" element={<JoinByCode />} />
         <Route
           path="/room/:roomCode"
           element={
