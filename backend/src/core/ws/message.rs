@@ -95,6 +95,9 @@ pub enum ServerMessage {
     AllBetsSubmitted,
     CardsRevealed {
         revealed: Vec<Value>,
+        winner: Option<Uuid>,
+        winner_seat: Option<u8>,
+        pot_awarded: u8,
     },
     RoundResolved {
         winner: Option<Uuid>,
@@ -193,6 +196,11 @@ impl ServerMessage {
                     .as_array()
                     .unwrap_or(&vec![])
                     .clone(),
+                winner: event.payload["winner"]
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok()),
+                winner_seat: event.payload["winner_seat"].as_u64().map(|v| v as u8),
+                pot_awarded: event.payload["pot_awarded"].as_u64().unwrap_or(0) as u8,
             }),
             "round_resolved" => Some(ServerMessage::RoundResolved {
                 winner: event.payload["winner"]
@@ -224,7 +232,7 @@ pub struct ConnectionInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::action::{Action, Keep};
+    use crate::domain::action::Action;
 
     #[test]
     fn test_client_message_serialization() {

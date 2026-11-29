@@ -10,6 +10,7 @@ use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha20Rng;
 use serde_json::json;
+use std::cmp::Reverse;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -367,9 +368,9 @@ impl Rules {
 
         // Set current_bettor to starting player for betting order
         // If starting_player is None, use the first player by seat
-        game.current_bettor = game.starting_player.or_else(|| {
-            game.players.iter().min_by_key(|p| p.seat).map(|p| p.id)
-        });
+        game.current_bettor = game
+            .starting_player
+            .or_else(|| game.players.iter().min_by_key(|p| p.seat).map(|p| p.id));
 
         events.push(GameEvent::new(
             game.id,
@@ -472,12 +473,12 @@ impl Rules {
                 event_types::ALL_BETS_SUBMITTED.to_string(),
                 json!({}),
             );
-            
+
             // All players have bet, automatically start reveal phase (not full resolution)
-            let mut all_events = vec![events, vec![all_bets_event]].concat();
+            let mut all_events = [events, vec![all_bets_event]].concat();
             let reveal_events = Self::start_reveal(game)?;
             all_events.extend(reveal_events);
-            
+
             return Ok(all_events);
         }
 
@@ -525,17 +526,17 @@ impl Rules {
     /// Legacy method that does everything in one go (for backward compatibility)
     pub fn resolve_round(game: &mut Game) -> RulesResult<Vec<GameEvent>> {
         let mut all_events = Vec::new();
-        
+
         // If still in Betting phase, start reveal first
         if game.phase == Phase::Betting {
             let reveal_events = Self::start_reveal(game)?;
             all_events.extend(reveal_events);
         }
-        
+
         // Then continue with resolution
         let resolution_events = Self::continue_from_reveal(game)?;
         all_events.extend(resolution_events);
-        
+
         Ok(all_events)
     }
 
@@ -577,12 +578,19 @@ impl Rules {
             .map(|p| (p.id, p.seat, p.hand.unwrap().value()))
             .collect();
 
+        // Determine the winner and payout now so the reveal screen can show them.
+        let (winner, pot_awarded) = Self::preview_winner(game, &fighting_player_ids);
         events.push(GameEvent::new(
             game.id,
             game.round,
             Phase::Reveal,
             event_types::CARDS_REVEALED.to_string(),
-            json!({"revealed": revealed_cards}),
+            json!({
+                "revealed": revealed_cards,
+                "winner": winner.map(|w| w.0),
+                "winner_seat": winner.map(|w| w.1),
+                "pot_awarded": pot_awarded,
+            }),
         ));
 
         Ok(events)
@@ -607,7 +615,7 @@ impl Rules {
             .filter(|p| p.bet == Some(BetDecision::Fight))
             .map(|p| p.id)
             .collect();
-        
+
         // Phase: Resolution
         game.phase = Phase::Resolution;
         events.push(GameEvent::new(
@@ -648,14 +656,22 @@ impl Rules {
         Ok(events)
     }
 
-    fn determine_winner(
-        game: &mut Game,
-        fighting_player_ids: &[Uuid],
-        events: &mut Vec<GameEvent>,
-    ) -> RulesResult<Option<Uuid>> {
-        let kobayakawa_value = game.kobayakawa.unwrap().value();
+    /// Winner (id, seat) plus the coins they will receive, without mutating the game.
+    /// Pure: safe to call while cards are still revealed.
+    fn preview_winner(game: &Game, fighting_player_ids: &[Uuid]) -> (Option<(Uuid, u8)>, u8) {
+        match Self::rank_fighters(game, fighting_player_ids).first() {
+            Some(&(winner_id, winner_seat, _, _)) => (
+                Some((winner_id, winner_seat)),
+                game.round_bets.saturating_add(game.round_reward()),
+            ),
+            None => (None, 0),
+        }
+    }
 
-        // Find minimum hand value among fighting players
+    /// Fighters ordered best-first: effective value desc, then seat asc.
+    fn rank_fighters(game: &Game, fighting_player_ids: &[Uuid]) -> Vec<(Uuid, u8, u8, u8)> {
+        let kobayakawa_value = game.kobayakawa.map(|k| k.value()).unwrap_or(0);
+
         let mut min_hand = Card::MAX_VALUE + 1;
         for id in fighting_player_ids {
             if let Some(p) = game.get_player(*id) {
@@ -667,14 +683,14 @@ impl Rules {
             }
         }
 
-        // Players with minimum hand get kobayakawa bonus
-        let mut effective_values: Vec<_> = Vec::new();
+        // Players with minimum hand get kobayakawa bonus; ties go to the earlier seat.
+        let mut effective_values: Vec<(Uuid, u8, u8, u8)> = Vec::new();
         for id in fighting_player_ids {
             if let Some(p) = game.get_player(*id) {
                 if let Some(hand) = p.hand {
                     let hand_value = hand.value();
                     let effective = if hand_value == min_hand {
-                        hand_value + kobayakawa_value
+                        hand_value.saturating_add(kobayakawa_value)
                     } else {
                         hand_value
                     };
@@ -682,22 +698,37 @@ impl Rules {
                 }
             }
         }
+        effective_values.sort_by_key(|&(_, seat, _, effective)| (Reverse(effective), seat));
+        effective_values
+    }
 
-        // Sort by effective value descending, then by seat order (earlier seat wins ties)
-        effective_values.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.1.cmp(&b.1)));
+    fn determine_winner(
+        game: &mut Game,
+        fighting_player_ids: &[Uuid],
+        events: &mut Vec<GameEvent>,
+    ) -> RulesResult<Option<Uuid>> {
+        let kobayakawa_value = game.kobayakawa.map(|k| k.value()).unwrap_or(0);
+        let min_hand = fighting_player_ids
+            .iter()
+            .filter_map(|id| game.get_player(*id))
+            .filter_map(|p| p.hand)
+            .map(|hand| hand.value())
+            .min()
+            .unwrap_or(Card::MAX_VALUE + 1);
 
-        let winner_id = effective_values[0].0;
-        let winner_seat = effective_values[0].1;
-        let winner_effective = effective_values[0].3;
-        let winner_hand = effective_values[0].2;
+        // Same ranking the reveal screen showed, so payout always matches.
+        let effective_values = Self::rank_fighters(game, fighting_player_ids);
+        let Some(&(winner_id, winner_seat, winner_hand, winner_effective)) =
+            effective_values.first()
+        else {
+            return Ok(None);
+        };
 
-        // Extract game values before mutable borrow
-        let round_bets = game.round_bets;
         let round_reward = game.round_reward();
+        let pot_awarded = game.round_bets.saturating_add(round_reward);
 
-        // Winner gets pot + round reward
         if let Some(winner) = game.get_player_mut(winner_id) {
-            winner.coins += round_bets + round_reward;
+            winner.coins = winner.coins.saturating_add(pot_awarded);
             winner.rounds_won += 1;
         }
         game.pot = game.pot.saturating_sub(round_reward);
@@ -716,7 +747,7 @@ impl Rules {
                 "winner_effective": winner_effective,
                 "kobayakawa": kobayakawa_value,
                 "min_hand": min_hand,
-                "pot_awarded": round_bets + round_reward,
+                "pot_awarded": pot_awarded,
                 "all_effective": effective_values.iter().map(|(id, seat, hand, eff)| {
                     json!({"player_id": id, "seat": seat, "hand": hand, "effective": eff})
                 }).collect::<Vec<_>>()

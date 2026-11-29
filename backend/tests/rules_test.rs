@@ -26,7 +26,7 @@ fn test_deck_initialization() {
 #[test]
 fn test_setup_game() {
     let mut game = create_test_game(3);
-    let events = Rules::setup_game(&mut game, Some(42));
+    let _events = Rules::setup_game(&mut game, Some(42));
 
     assert_eq!(game.phase, Phase::Action);
     assert_eq!(game.round, 1);
@@ -50,13 +50,13 @@ fn test_draw_and_discard_flow() {
     let player_id = game.current_actor.unwrap();
 
     // Step 1: Draw
-    let events = Rules::process_action(&mut game, player_id, Action::draw_first_step()).unwrap();
+    let _events = Rules::process_action(&mut game, player_id, Action::draw_first_step()).unwrap();
     let player = game.get_player(player_id).unwrap();
     assert!(player.pending_draw.is_some());
     assert!(!player.has_acted);
 
     // Step 2: Keep hand
-    let events = Rules::process_action(
+    let _events = Rules::process_action(
         &mut game,
         player_id,
         Action::draw_second_step(kobayakawa_web::domain::action::Keep::Hand),
@@ -76,7 +76,7 @@ fn test_replace_kobayakawa() {
     let old_koba = game.kobayakawa.unwrap();
     let player_id = game.current_actor.unwrap();
 
-    let events = Rules::process_action(&mut game, player_id, Action::ReplaceKobayakawa).unwrap();
+    let _events = Rules::process_action(&mut game, player_id, Action::ReplaceKobayakawa).unwrap();
     let player = game.get_player(player_id).unwrap();
     assert!(player.has_acted);
     assert_ne!(game.kobayakawa.unwrap(), old_koba);
@@ -103,7 +103,7 @@ fn test_bet_fight() {
     assert_eq!(game.phase, Phase::Betting);
 
     let player_id = game.players[0].id;
-    let events = Rules::process_bet(
+    let _events = Rules::process_bet(
         &mut game,
         player_id,
         kobayakawa_web::domain::player::BetDecision::Fight,
@@ -136,7 +136,7 @@ fn test_bet_pass() {
     }
 
     let player_id = game.players[0].id;
-    let events = Rules::process_bet(
+    let _events = Rules::process_bet(
         &mut game,
         player_id,
         kobayakawa_web::domain::player::BetDecision::Pass,
@@ -175,7 +175,7 @@ fn test_resolve_round_winner() {
     }
     game.round_bets = 3;
 
-    let events = Rules::resolve_round(&mut game).unwrap();
+    let _events = Rules::resolve_round(&mut game).unwrap();
 
     // Check winner is Player 2 (seat 2)
     assert_eq!(game.winner, Some(game.players[1].id));
@@ -205,7 +205,7 @@ fn test_kobayakawa_bonus_to_lowest() {
     }
     game.round_bets = 3;
 
-    let events = Rules::resolve_round(&mut game).unwrap();
+    let _events = Rules::resolve_round(&mut game).unwrap();
 
     assert_eq!(game.winner, Some(game.players[1].id));
 }
@@ -235,7 +235,7 @@ fn test_no_fight_pot_carries_over() {
     }
 
     let pot_before = game.pot;
-    let events = Rules::resolve_round(&mut game).unwrap();
+    let _events = Rules::resolve_round(&mut game).unwrap();
 
     assert_eq!(game.winner, None);
     assert_eq!(game.pot, pot_before); // Pot unchanged
@@ -254,7 +254,7 @@ fn test_game_ends_after_round_7() {
     }
     game.round_bets = 6;
 
-    let events = Rules::resolve_round(&mut game).unwrap();
+    let _events = Rules::resolve_round(&mut game).unwrap();
 
     assert_eq!(game.phase, Phase::Finished);
     assert!(game.final_winner.is_some());
@@ -288,7 +288,7 @@ fn test_action_timeout_handling() {
     let player_id = game.current_actor.unwrap();
 
     // Timeout without pending draw
-    let events = Rules::handle_action_timeout(&mut game, player_id).unwrap();
+    let _events = Rules::handle_action_timeout(&mut game, player_id).unwrap();
     let player = game.get_player(player_id).unwrap();
     assert!(player.has_acted);
 }
@@ -311,7 +311,7 @@ fn test_bet_timeout_handling() {
     }
 
     let player_id = game.players[0].id;
-    let events = Rules::handle_bet_timeout(&mut game, player_id).unwrap();
+    let _events = Rules::handle_bet_timeout(&mut game, player_id).unwrap();
     let player = game.get_player(player_id).unwrap();
     assert_eq!(
         player.bet,
@@ -340,7 +340,7 @@ fn test_tiebreaker_earlier_seat_wins() {
     }
     game.round_bets = 3;
 
-    let events = Rules::resolve_round(&mut game).unwrap();
+    let _events = Rules::resolve_round(&mut game).unwrap();
 
     // Player 1 (seat 1) should win due to earlier seat
     assert_eq!(game.winner, Some(game.players[0].id));
@@ -377,13 +377,13 @@ fn test_reveal_phase_transitions() {
     game.players[1].hand = Some(Card::new(10).unwrap());
     game.players[2].hand = Some(Card::new(3).unwrap());
     game.kobayakawa = Some(Card::new(7).unwrap());
-    
+
     // Move to betting phase and set bets
     game.phase = Phase::Betting;
     game.players[0].bet = Some(BetDecision::Fight);
     game.players[1].bet = Some(BetDecision::Pass);
     game.players[2].bet = Some(BetDecision::Fight);
-    
+
     for player in &mut game.players {
         if player.bet == Some(BetDecision::Fight) {
             player.coins -= 1;
@@ -399,7 +399,7 @@ fn test_reveal_phase_transitions() {
         .iter()
         .filter(|e| e.event_type == "phase_changed")
         .collect();
-    
+
     // Should have transitions: Betting -> Reveal -> Resolution -> RoundEnd
     assert!(phase_events.len() >= 3);
 
@@ -413,6 +413,55 @@ fn test_reveal_phase_transitions() {
         "Game should be in Action (next round) or Finished phase after resolution, got {:?}",
         game.phase
     );
+}
+
+/// 揭露手牌時就必須標出贏家與可得金幣，且與結算結果一致。
+#[test]
+fn test_reveal_reports_winner_and_pot() {
+    use kobayakawa_web::domain::player::BetDecision;
+
+    let mut game = create_test_game(3);
+    Rules::setup_game(&mut game, Some(42));
+
+    game.players[0].hand = Some(Card::new(5).unwrap());
+    game.players[1].hand = Some(Card::new(10).unwrap());
+    game.players[2].hand = Some(Card::new(3).unwrap());
+    game.kobayakawa = Some(Card::new(7).unwrap());
+
+    game.phase = Phase::Betting;
+    game.players[0].bet = Some(BetDecision::Fight);
+    game.players[1].bet = Some(BetDecision::Pass);
+    game.players[2].bet = Some(BetDecision::Fight);
+    game.round_bets = 2;
+    for player in &mut game.players {
+        if player.bet == Some(BetDecision::Fight) {
+            player.coins -= 1;
+        }
+    }
+
+    let events = Rules::start_reveal(&mut game).unwrap();
+    let payload = &events
+        .iter()
+        .find(|e| e.event_type == "cards_revealed")
+        .expect("cards_revealed event")
+        .payload;
+
+    // 小早川 7 加分給最小手牌 3 → 座位 3 贏；本回合下注 2 + 回合獎勵 1 = 3
+    assert_eq!(payload["winner_seat"], 3);
+    assert_eq!(payload["winner"], game.players[2].id.to_string());
+    assert_eq!(payload["pot_awarded"], 3);
+
+    // 揭露階段尚未發獎，金幣不變
+    assert_eq!(game.players[2].coins, 3);
+
+    let resolved = Rules::continue_from_reveal(&mut game).unwrap();
+    let resolution = resolved
+        .iter()
+        .find(|e| e.event_type == "round_resolved")
+        .expect("round_resolved event");
+    assert_eq!(resolution.payload["winner_seat"], payload["winner_seat"]);
+    assert_eq!(resolution.payload["pot_awarded"], payload["pot_awarded"]);
+    assert_eq!(game.players[2].coins, 6);
 }
 
 /// 驗證 21 張牌組完整跑完 7 回合不會索引越界或狀態卡死。
@@ -429,7 +478,11 @@ fn test_full_game_21_cards_no_out_of_bounds() {
 
     for round in 1..=7 {
         assert_eq!(game.round, round);
-        assert_eq!(game.phase, Phase::Action, "round {round} should start in Action");
+        assert_eq!(
+            game.phase,
+            Phase::Action,
+            "round {round} should start in Action"
+        );
         assert!(
             !game.deck.is_empty(),
             "deck should not be empty at round {round}"
@@ -439,10 +492,13 @@ fn test_full_game_21_cards_no_out_of_bounds() {
         for _ in 0..game.players.len() {
             let actor = game.current_actor.expect("current_actor in Action");
             Rules::process_action(&mut game, actor, Action::draw_first_step()).unwrap();
-            Rules::process_action(&mut game, actor, Action::draw_second_step(Keep::Hand))
-                .unwrap();
+            Rules::process_action(&mut game, actor, Action::draw_second_step(Keep::Hand)).unwrap();
         }
-        assert_eq!(game.phase, Phase::Betting, "round {round} should reach Betting");
+        assert_eq!(
+            game.phase,
+            Phase::Betting,
+            "round {round} should reach Betting"
+        );
 
         // Betting 階段：全部參戰（金幣不足則棄權）
         let cost = game.bet_cost();
