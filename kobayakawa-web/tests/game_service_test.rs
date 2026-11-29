@@ -359,9 +359,9 @@ async fn test_reshuffle_discards_when_deck_empty() {
 async fn test_card_value_bounds() {
     use kobayakawa_web::domain::card::Card;
     assert!(Card::new(1).is_ok());
-    assert!(Card::new(15).is_ok());
+    assert!(Card::new(21).is_ok());
     assert!(Card::new(0).is_err());
-    assert!(Card::new(16).is_err());
+    assert!(Card::new(22).is_err());
 }
 
 #[tokio::test]

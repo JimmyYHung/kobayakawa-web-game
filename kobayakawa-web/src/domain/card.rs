@@ -10,13 +10,13 @@ pub struct Card {
 
 #[derive(Debug, Error)]
 pub enum CardError {
-    #[error("Card value must be between 1 and 15, got {0}")]
+    #[error("Card value must be between 1 and 21, got {0}")]
     InvalidValue(u8),
 }
 
 impl Card {
     pub const MIN_VALUE: u8 = 1;
-    pub const MAX_VALUE: u8 = 15;
+    pub const MAX_VALUE: u8 = 21;
 
     pub fn new(value: u8) -> Result<Self, CardError> {
         if !(Self::MIN_VALUE..=Self::MAX_VALUE).contains(&value) {
@@ -54,7 +54,7 @@ mod tests {
 
     #[test]
     fn test_card_creation_valid() {
-        for i in 1..=15 {
+        for i in 1..=Card::MAX_VALUE {
             let card = Card::new(i).unwrap();
             assert_eq!(card.value(), i);
         }
@@ -63,14 +63,14 @@ mod tests {
     #[test]
     fn test_card_creation_invalid() {
         assert!(Card::new(0).is_err());
-        assert!(Card::new(16).is_err());
+        assert!(Card::new(22).is_err());
     }
 
     #[test]
     fn test_all_cards() {
         let cards = Card::all_cards();
-        assert_eq!(cards.len(), 15);
+        assert_eq!(cards.len(), Card::MAX_VALUE as usize);
         let values: Vec<u8> = cards.iter().map(|c| c.value()).collect();
-        assert_eq!(values, (1..=15).collect::<Vec<_>>());
+        assert_eq!(values, (1..=Card::MAX_VALUE).collect::<Vec<_>>());
     }
 }

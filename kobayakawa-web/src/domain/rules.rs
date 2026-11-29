@@ -656,7 +656,7 @@ impl Rules {
         let kobayakawa_value = game.kobayakawa.unwrap().value();
 
         // Find minimum hand value among fighting players
-        let mut min_hand = 16;
+        let mut min_hand = Card::MAX_VALUE + 1;
         for id in fighting_player_ids {
             if let Some(p) = game.get_player(*id) {
                 if let Some(hand) = p.hand {
@@ -890,13 +890,13 @@ mod tests {
     #[test]
     fn test_create_shuffled_deck() {
         let deck = Rules::create_shuffled_deck(Some(42));
-        assert_eq!(deck.len(), 15);
+        assert_eq!(deck.len(), Card::MAX_VALUE as usize);
         let values: Vec<u8> = deck.iter().map(|c| c.value()).collect();
-        assert_eq!(values.len(), 15);
-        // Check all values 1-15 present
+        assert_eq!(values.len(), Card::MAX_VALUE as usize);
+        // Check all values 1-21 present
         let mut sorted = values.clone();
         sorted.sort();
-        assert_eq!(sorted, (1..=15).collect::<Vec<_>>());
+        assert_eq!(sorted, (1..=Card::MAX_VALUE).collect::<Vec<_>>());
     }
 
     #[test]
@@ -908,7 +908,7 @@ mod tests {
         assert_eq!(game.round, 1);
         assert_eq!(game.pot, 8);
         assert!(game.kobayakawa.is_some());
-        assert_eq!(game.deck.len(), 11); // 15 - 3 players - 1 kobayakawa
+        assert_eq!(game.deck.len(), Card::MAX_VALUE as usize - 3 - 1); // 21 - 3 players - 1 kobayakawa
         assert!(game.starting_player.is_some());
         assert!(game.current_actor.is_some());
 

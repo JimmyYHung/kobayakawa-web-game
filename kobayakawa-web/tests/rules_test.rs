@@ -15,12 +15,12 @@ fn create_test_game(player_count: usize) -> Game {
 #[test]
 fn test_deck_initialization() {
     let deck = Rules::create_shuffled_deck(Some(42));
-    assert_eq!(deck.len(), 15);
+    assert_eq!(deck.len(), Card::MAX_VALUE as usize);
 
     let values: Vec<u8> = deck.iter().map(|c| c.value()).collect();
     let mut sorted = values.clone();
     sorted.sort();
-    assert_eq!(sorted, (1..=15).collect::<Vec<_>>());
+    assert_eq!(sorted, (1..=Card::MAX_VALUE).collect::<Vec<_>>());
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn test_setup_game() {
     assert_eq!(game.round, 1);
     assert_eq!(game.pot, 8);
     assert!(game.kobayakawa.is_some());
-    assert_eq!(game.deck.len(), 11); // 15 - 3 players - 1 kobayakawa
+    assert_eq!(game.deck.len(), Card::MAX_VALUE as usize - 3 - 1); // 21 - 3 players - 1 kobayakawa
     assert!(game.starting_player.is_some());
     assert!(game.current_actor.is_some());
 
@@ -407,9 +407,72 @@ fn test_reveal_phase_transitions() {
     let reveal_event = events.iter().find(|e| e.event_type == "cards_revealed");
     assert!(reveal_event.is_some(), "Should have cards_revealed event");
 
-    // Final phase should be RoundEnd (or Setup for next round)
+    // resolve_round 會自動推進：非第 7 回合 → 下一回合 Action；第 7 回合 → Finished
     assert!(
-        game.phase == Phase::RoundEnd || game.phase == Phase::Setup,
-        "Game should be in RoundEnd or Setup phase after resolution"
+        game.phase == Phase::Action || game.phase == Phase::Finished,
+        "Game should be in Action (next round) or Finished phase after resolution, got {:?}",
+        game.phase
     );
+}
+
+/// 驗證 21 張牌組完整跑完 7 回合不會索引越界或狀態卡死。
+#[test]
+fn test_full_game_21_cards_no_out_of_bounds() {
+    use kobayakawa_web::domain::action::Keep;
+    use kobayakawa_web::domain::player::BetDecision;
+
+    let mut game = create_test_game(6);
+    Rules::setup_game(&mut game, Some(42));
+
+    // 初始牌組 21 張，發 6 張手牌 + 1 張小早川 = 剩 14 張
+    assert_eq!(game.deck.len(), Card::MAX_VALUE as usize - 6 - 1);
+
+    for round in 1..=7 {
+        assert_eq!(game.round, round);
+        assert_eq!(game.phase, Phase::Action, "round {round} should start in Action");
+        assert!(
+            !game.deck.is_empty(),
+            "deck should not be empty at round {round}"
+        );
+
+        // Action 階段：每個玩家抽牌並保留原手牌
+        for _ in 0..game.players.len() {
+            let actor = game.current_actor.expect("current_actor in Action");
+            Rules::process_action(&mut game, actor, Action::draw_first_step()).unwrap();
+            Rules::process_action(&mut game, actor, Action::draw_second_step(Keep::Hand))
+                .unwrap();
+        }
+        assert_eq!(game.phase, Phase::Betting, "round {round} should reach Betting");
+
+        // Betting 階段：全部參戰（金幣不足則棄權）
+        let cost = game.bet_cost();
+        for player in &mut game.players {
+            if player.coins >= cost {
+                player.bet = Some(BetDecision::Fight);
+                player.coins -= cost;
+            } else {
+                player.bet = Some(BetDecision::Pass);
+            }
+        }
+        game.round_bets = game
+            .players
+            .iter()
+            .filter(|p| p.bet == Some(BetDecision::Fight))
+            .count() as u8
+            * cost;
+
+        // 結算：resolve_round 會自動推進到下一回合 Action 或 Finished
+        Rules::resolve_round(&mut game).unwrap();
+
+        if round < 7 {
+            assert_eq!(
+                game.phase,
+                Phase::Action,
+                "round {round} should auto-advance to next round Action"
+            );
+        }
+    }
+
+    assert_eq!(game.phase, Phase::Finished);
+    assert!(game.final_winner.is_some());
 }

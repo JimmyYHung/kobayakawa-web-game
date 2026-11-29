@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(game.phase, Phase::Setup);
         assert_eq!(game.flow_state, FlowState::PlayerTurn);
         assert_eq!(game.pot, 8);
-        assert_eq!(game.deck.len(), 15);
+        assert_eq!(game.deck.len(), Card::MAX_VALUE as usize);
         assert_eq!(game.players.len(), 3);
     }
 
