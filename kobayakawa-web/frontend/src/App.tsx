@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './state/authStore';
+import GameSelectPage from './pages/GameSelectPage';
 import Landing from './pages/Landing';
 import Lobby from './pages/Lobby';
 import GameRoom from './pages/GameRoom';
@@ -19,7 +20,8 @@ function App() {
   return (
     <div className="app">
       <Routes>
-        <Route path="/" element={<Landing />} />
+        <Route path="/" element={<GameSelectPage />} />
+        <Route path="/kobayakawa" element={<Landing />} />
         <Route
           path="/room/:roomCode"
           element={

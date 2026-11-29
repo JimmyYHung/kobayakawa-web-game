@@ -100,6 +100,9 @@ export default function Landing() {
 
   return (
     <div className="landing">
+      <button className="btn btn-outline btn-sm landing-back" onClick={() => navigate('/')}>
+        ← 返回遊戲選單
+      </button>
       <h1 className="landing-title">小早川</h1>
       <p className="landing-subtitle">Kobayakawa - 策略心理博弈卡牌遊戲</p>
 

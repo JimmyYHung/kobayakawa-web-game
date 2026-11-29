@@ -236,6 +236,9 @@ export default function Lobby() {
             <p className="text-muted">座位：{room.player_count} / {room.max_players} 人</p>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button className="btn btn-outline btn-sm" onClick={() => navigate('/')}>
+              ← 返回遊戲選單
+            </button>
             <button className="btn btn-secondary btn-sm" onClick={handleCopyInvite}>
               {copied ? '已複製!' : '複製邀請連結'}
             </button>
