@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: ./kobayakawa-web
+        working-directory: ./backend
 
     steps:
       - name: Checkout repository
@@ -30,7 +30,7 @@ jobs:
       - name: Cache cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          workdir: ./kobayakawa-web
+          workdir: ./backend
 
       - name: Install system dependencies
         run: |
@@ -88,6 +88,36 @@ jobs:
       - name: Build
         run: npm run build
 
+  portal:
+    name: Portal (TypeScript/React)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./portal
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: portal/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
   docker:
     name: Docker Build
     runs-on: ubuntu-latest
@@ -104,7 +134,8 @@ jobs:
       - name: Build Docker image
         uses: docker/build-push-action@v5
         with:
-          context: ./kobayakawa-web
+          context: .
+          file: ./backend/Dockerfile
           push: false
           tags: kobayakawa-web:latest
           load: true
@@ -122,7 +153,7 @@ jobs:
     needs: [backend, frontend]
     defaults:
       run:
-        working-directory: ./kobayakawa-web
+        working-directory: ./backend
 
     steps:
       - name: Checkout repository
@@ -134,7 +165,7 @@ jobs:
       - name: Cache cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          workdir: ./kobayakawa-web
+          workdir: ./backend
 
       - name: Install system dependencies
         run: |

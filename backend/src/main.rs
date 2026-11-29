@@ -1,11 +1,12 @@
 #![allow(dead_code, unused_variables, unused_mut)]
-use crate::config::AppConfig;
-use crate::repositories::{game_repository::GameRepository, room_repository::RoomRepository};
-use crate::routes::{games, health, rooms, ws as ws_routes};
-use crate::services::{
+use kobayakawa_web::config::AppConfig;
+use kobayakawa_web::repositories::{game_repository::GameRepository, room_repository::RoomRepository};
+use kobayakawa_web::health;
+use kobayakawa_web::routes::{games, rooms, ws as ws_routes};
+use kobayakawa_web::services::{
     game_service::GameService, persistence::PersistenceService, room_service::RoomService,
 };
-use crate::ws::hub::WsHub;
+use kobayakawa_web::ws::hub::WsHub;
 use axum::{
     middleware,
     routing::{get, post},
@@ -13,16 +14,14 @@ use axum::{
 };
 use tokio::signal;
 use tower::ServiceBuilder;
-use tower_http::{compression::CompressionLayer, cors::CorsLayer, trace::TraceLayer};
+use tower_http::{
+    compression::CompressionLayer,
+    cors::CorsLayer,
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
 use tracing::info;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
-
-mod config;
-mod domain;
-mod repositories;
-mod routes;
-mod services;
-mod ws;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -142,6 +141,16 @@ async fn main() -> anyhow::Result<()> {
         .route("/ws/rooms/:room_id", get(ws_routes::ws_handler))
         .with_state(ws_hub.clone());
 
+    // Static frontend: serve the built SPAs from STATIC_DIR (default "static").
+    // Layout: <STATIC_DIR>/portal/* (game lobby) and <STATIC_DIR>/kobayakawa/*
+    // (the game). Each SPA falls back to its own index.html for client-side
+    // routing; everything else falls back to the portal.
+    let static_dir = std::env::var("STATIC_DIR").unwrap_or_else(|_| "static".to_string());
+    let portal_index = format!("{static_dir}/portal/index.html");
+    let game_index = format!("{static_dir}/kobayakawa/index.html");
+    let static_service = ServeDir::new(&static_dir)
+        .fallback(ServeFile::new(portal_index.clone()));
+
     let app = Router::new()
         // Health checks
         .route("/healthz", get(health::health_check))
@@ -149,6 +158,20 @@ async fn main() -> anyhow::Result<()> {
         .nest("/", room_router)
         .nest("/", game_router)
         .nest("/", ws_router)
+        // Kobayakawa SPA: /kobayakawa and /kobayakawa/* -> its index.html.
+        .nest_service(
+            "/kobayakawa",
+            ServeDir::new(format!("{static_dir}/kobayakawa"))
+                .fallback(ServeFile::new(game_index)),
+        )
+        // Portal SPA: /portal and /portal/* -> its index.html.
+        .nest_service(
+            "/portal",
+            ServeDir::new(format!("{static_dir}/portal"))
+                .fallback(ServeFile::new(portal_index.clone())),
+        )
+        // Everything else: static files, defaulting to the portal index.
+        .fallback_service(static_service)
         // Add middleware
         .layer(
             ServiceBuilder::new()

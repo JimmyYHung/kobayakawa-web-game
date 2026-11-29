@@ -7,8 +7,8 @@ use axum::{
 };
 use kobayakawa_web::repositories::room_repository::RoomRepository;
 use kobayakawa_web::routes::rooms::{
-    create_room, get_room, get_room_by_code, join_room, join_room_by_code, leave_room, set_ready,
-    start_game, update_settings,
+    create_room, get_room, get_room_by_code, join_ai_by_code, join_room, join_room_by_code,
+    leave_room, set_ready, start_game, update_settings,
 };
 use kobayakawa_web::services::persistence::PersistenceService;
 use kobayakawa_web::services::room_service::RoomService;
@@ -34,6 +34,7 @@ async fn build_room_router(pool: SqlitePool) -> Router {
         .route("/api/rooms/code/:code", get(get_room_by_code))
         .route("/api/rooms/:room_id/join", post(join_room))
         .route("/api/rooms/code/:code/join", post(join_room_by_code))
+        .route("/api/rooms/code/:code/join-ai", post(join_ai_by_code))
         .route("/api/rooms/:room_id/leave", post(leave_room))
         .route("/api/rooms/:room_id/ready", post(set_ready))
         .route("/api/rooms/:room_id/start", post(start_game))
@@ -54,7 +55,7 @@ fn player_request(
     }
     let body_str = body.unwrap_or_default();
     let mut req = builder.body(Body::from(body_str)).unwrap();
-    req.extensions_mut().insert(Extension(player_id));
+    req.extensions_mut().insert(player_id);
     req
 }
 
@@ -509,7 +510,7 @@ async fn test_join_ai_by_code() {
 
     let body = json!({ "strategy": 1 }).to_string();
     let req = Request::builder()
-        .uri(format!("/api/rooms/code/{}/join", code))
+        .uri(format!("/api/rooms/code/{}/join-ai", code))
         .method(Method::POST)
         .header("content-type", "application/json")
         .body(Body::from(body))
@@ -543,7 +544,7 @@ async fn test_join_room_by_code() {
 
     let body = json!({ "player_name": "Player2" }).to_string();
     let req = Request::builder()
-        .uri(format!("/api/rooms/code/{}/join", code))
+        .uri(format!("/api/rooms/code/{}/join-ai", code))
         .method(Method::POST)
         .header("content-type", "application/json")
         .body(Body::from(body))

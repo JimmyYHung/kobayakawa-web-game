@@ -42,6 +42,7 @@ async fn build_app(pool: SqlitePool) -> Router {
         RoomRepository::new(persistence.clone()),
         persistence,
     );
+    let room_service = room_service.with_game_service(game_service.clone());
 
     let room_router = Router::new()
         .route("/api/rooms", post(create_room))
@@ -86,12 +87,12 @@ fn player_request(
     }
     let body_str = body.unwrap_or_default();
     let mut req = builder.body(Body::from(body_str)).unwrap();
-    req.extensions_mut().insert(Extension(player_id));
+    req.extensions_mut().insert(player_id);
     req
 }
 
 /// 建立 3 人房間、所有人 ready、host 開始遊戲，回傳 (router, room_id, game_id, player_ids)。
-async fn setup_started_game(router: &Router) -> (Router, Uuid, Uuid, Vec<Uuid>) {
+async fn setup_started_game(router: &Router) -> (Router, Uuid, Uuid, Vec<Uuid>, Option<Uuid>) {
     let pool = setup_test_db().await;
     // 注意：這裡新開 pool 不會與 router 內部 pool 共享，無法取得同一 game_id。
     // 改為純透過 HTTP 流程：建立房間 -> 加入 -> ready -> start_game，從回傳取得 game_id。
@@ -176,16 +177,31 @@ async fn setup_started_game(router: &Router) -> (Router, Uuid, Uuid, Vec<Uuid>) 
     let value: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
     let game_id = value["game_id"].as_str().unwrap().parse::<Uuid>().unwrap();
 
-    (app, room_id, game_id, player_ids)
+    // 查詢 game state 取得實際的 current_actor（起始玩家是隨機的）
+    let state_req = player_request(
+        &format!("/api/games/{}/state", game_id),
+        Method::GET,
+        player_ids[0],
+        None,
+    );
+    let state_res = app.clone().oneshot(state_req).await.unwrap();
+    assert_eq!(state_res.status(), StatusCode::OK);
+    let state_body = axum::body::to_bytes(state_res.into_body(), usize::MAX).await.unwrap();
+    let state_value: serde_json::Value = serde_json::from_slice(&state_body).unwrap();
+    let current_actor = state_value["current_actor"]
+        .as_str()
+        .and_then(|s| Uuid::parse_str(s).ok());
+
+    (app, room_id, game_id, player_ids, current_actor)
 }
 
 #[tokio::test]
 async fn test_process_action_draw_first_step() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
 
-    let actor = player_ids[0];
+    let actor = current_actor.unwrap_or(player_ids[0]);
     let body = Some(
         json!({
             "request_id": Uuid::new_v4(),
@@ -207,9 +223,14 @@ async fn test_process_action_draw_first_step() {
 async fn test_process_action_not_your_turn() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
 
-    let not_actor = player_ids[1];
+    // 找出不是 current_actor 的玩家
+    let not_actor = player_ids
+        .iter()
+        .find(|pid| **pid != current_actor.unwrap_or(Uuid::nil()))
+        .copied()
+        .unwrap_or(player_ids[1]);
     let body = Some(
         json!({
             "request_id": Uuid::new_v4(),
@@ -231,9 +252,9 @@ async fn test_process_action_not_your_turn() {
 async fn test_process_action_keep_then_bet() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
 
-    let actor = player_ids[0];
+    let actor = current_actor.unwrap_or(player_ids[0]);
 
     // Step 1: draw
     let body = Some(
@@ -309,9 +330,9 @@ async fn test_process_action_keep_then_bet() {
 async fn test_process_bet_not_your_turn() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
 
-    let actor = player_ids[0];
+    let actor = current_actor.unwrap_or(player_ids[0]);
     // 先完成 action 進入 betting
     let body = Some(
         json!({
@@ -367,7 +388,7 @@ async fn test_process_bet_not_your_turn() {
 async fn test_get_game_state() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
 
     let req = player_request(
         &format!("/api/games/{}/state", game_id),
@@ -400,7 +421,7 @@ async fn test_get_game_state_not_found() {
 async fn test_get_game_events() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
 
     let req = player_request(
         &format!("/api/games/{}/events", game_id),
@@ -416,7 +437,7 @@ async fn test_get_game_events() {
 async fn test_set_player_controller_to_ai() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
 
     let body = Some(
         json!({
@@ -439,7 +460,7 @@ async fn test_set_player_controller_to_ai() {
 async fn test_resolve_round() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
 
     // 所有玩家完成動作
     for pid in &player_ids {
@@ -488,9 +509,9 @@ async fn test_resolve_round() {
 async fn test_handle_action_timeout() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
 
-    let actor = player_ids[0];
+    let actor = current_actor.unwrap_or(player_ids[0]);
     let req = player_request(
         &format!("/api/games/{}/action/timeout", game_id),
         Method::POST,
@@ -505,10 +526,10 @@ async fn test_handle_action_timeout() {
 async fn test_handle_bet_timeout() {
     let pool = setup_test_db().await;
     let app = build_app(pool).await;
-    let (app, _room_id, game_id, player_ids) = setup_started_game(&app).await;
+    let (app, _room_id, game_id, player_ids, current_actor) = setup_started_game(&app).await;
 
     // 先進入 betting 階段
-    let actor = player_ids[0];
+    let actor = current_actor.unwrap_or(player_ids[0]);
     let body = Some(
         json!({
             "request_id": Uuid::new_v4(),

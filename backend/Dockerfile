@@ -10,8 +10,9 @@ RUN apt-get update && apt-get install -y \
     sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy Cargo files
-COPY Cargo.toml Cargo.lock ./
+# Copy Cargo files (backend crate lives in ./backend)
+COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/migrations ./migrations
 
 # Create dummy main.rs to cache dependencies
 RUN mkdir -p src && echo "fn main() {}" > src/main.rs
@@ -19,21 +20,20 @@ RUN cargo build --release
 RUN rm -rf src
 
 # Copy actual source
-COPY src ./src
-COPY migrations ./migrations
+COPY backend/src ./src
 
 # Build application
 RUN cargo build --release
 
-# Frontend build stage
+# Frontend build stage (Kobayakawa game frontend)
 FROM node:20-alpine as frontend-builder
 
 WORKDIR /app/frontend
 
-COPY frontend/package*.json ./
+COPY kobayakawa-web/frontend/package*.json ./
 RUN npm ci
 
-COPY frontend/ ./
+COPY kobayakawa-web/frontend/ ./
 RUN npm run build
 
 # Runtime stage

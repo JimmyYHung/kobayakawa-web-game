@@ -9,6 +9,7 @@ logger.error = (msg, opts) => {
 };
 
 export default defineConfig({
+  base: '/kobayakawa/',
   plugins: [react()],
   customLogger: logger,
   server: {
@@ -38,7 +39,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: '../static',
+    outDir: '../../static/kobayakawa',
     emptyOutDir: true,
   },
   test: {
