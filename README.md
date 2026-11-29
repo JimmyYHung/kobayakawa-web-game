@@ -6,7 +6,7 @@
 
 - [架構](#架構)
 - [技術堆疊](#技術堆疊)
-- [環境設定](#環境設定)
+- [開發環境啟動（DEV）](#開發環境啟動dev)
 - [建置與測試](#建置與測試)
 - [正式環境啟動](#正式環境啟動)
 - [Docker 部署](#docker-部署)
@@ -94,45 +94,38 @@ kobayakawa-web-game/
 | Portal | React + Vite | 18.2 / 5.0 |
 | TypeScript | TypeScript | 5.3 |
 
-## 環境設定
+## 開發環境啟動（DEV）
 
-#### 後端啟動
+開發模式需要三個行程：後端（`:3000`）提供 API 與 WebSocket，前端（`:5173`）與 Portal（`:5174`）各自以 Vite dev server 運行，並把 `/api`、`/ws` 代理到後端。請開三個終端機分別啟動。
 
-> 解耦後共用後端位於 repo 根目錄的 `backend/`。
+### 0. 前置需求
+
+- Rust（2021 edition）、`cargo`、`sqlx-cli`
+- Node.js 20、`npm`
+
+### 1. 後端（埠 3000）
 
 ```bash
 cd backend
-
-# 複製環境變數
-cp .env.example .env
-
-# 執行資料庫遷移 (sqlx CLI 讀取 DATABASE_URL，與 APP_DATABASE__URL 對應)
-sqlx database create
+cp .env.example .env          # 首次設定環境變數
+sqlx database create          # sqlx CLI 讀取 DATABASE_URL（對應 APP_DATABASE__URL）
 sqlx migrate run
-
-# 啟動開發伺服器
-cargo run
+cargo run                     # 啟動開發伺服器
 ```
 
-伺服器將在 `http://localhost:3000` 啟動。
+伺服器在 `http://localhost:3000` 啟動，健康檢查 `GET /healthz`。
 
-#### 前端啟動
+### 2. 遊戲前端（埠 5173）
 
 ```bash
 cd kobayakawa-web/frontend
-
-# 安裝依賴
 npm ci
-
-# 啟動開發伺服器
 npm run dev
 ```
 
-前端將在 `http://localhost:5173` 啟動，並自動代理 API 請求到後端（`backend` 預設 `http://localhost:3000`）。
+前端在 `http://localhost:5173/kobayakawa/` 啟動，`/api` 與 `/ws` 自動代理到 `http://localhost:3000`。
 
-#### 遊戲大廳入口（Portal）
-
-遊戲選擇大廳已抽離為獨立前端，位於 repo 根目錄的 `portal/`：
+### 3. 遊戲大廳 Portal（埠 5174）
 
 ```bash
 cd portal
@@ -140,70 +133,13 @@ npm ci
 npm run dev
 ```
 
-Portal 預設在 `http://localhost:5174` 啟動，點選「小早川」會跳轉到小早川前端
-（`VITE_KOBAYAKAWA_URL`，預設 `http://localhost:5173/kobayakawa`）。
+Portal 在 `http://localhost:5174` 啟動，並以 Vite middleware 在 `/kobayakawa/*` 直接提供小早川前端原始碼（同一 origin，免另開 5173）。點選「小早川」會跳轉至 `VITE_KOBAYAKAWA_URL`（預設 `http://localhost:5173/kobayakawa`）。
 
-#### 除錯模式設定
+> 若只開發小早川前端，僅需啟動「後端 + 遊戲前端」兩個行程即可；Portal 為選用入口。
 
-專案提供了完整的除錯設定系統，可分別控制前端與後端的除錯資訊輸出。
+### 4. 除錯模式設定（選用）
 
-**快速啟用除錯模式**：
-
-```bash
-# 後端：修改 debug.config.json
-{
-  "debug": {
-    "enabled": true,
-    "log_requests": true,
-    "log_database_queries": true,
-    "log_websocket_messages": true
-  }
-}
-
-# 前端：修改 frontend/public/debug.config.json  
-{
-  "enabled": true,
-  "log_api_calls": true,
-  "log_state_changes": true,
-  "log_websocket_events": true
-}
-```
-
-詳細設定說明請參閱 [DEBUG_CONFIG.md](DEBUG_CONFIG.md)。
-
-> **注意**：預設值為 `enabled: false`，請勿在生產環境啟用除錯模式。
-
-### Docker 部署
-
-```bash
-cd backend
-
-# 建置並啟動（build context 為 repo 根目錄）
-docker compose up -d --build
-
-# 查看日誌
-docker compose logs -f
-
-# 停止服務
-docker compose down
-
-# 連同資料一起清除
-docker compose down -v
-```
-
-服務將在 `http://localhost:3000` 可用，前端靜態檔案已內建於後端二進制檔中。
-
-### 使用 PostgreSQL
-
-```bash
-# 修改 docker-compose.yml 取消註解 postgres 服務
-# 修改 .env 設定：
-# APP_DATABASE__URL=postgres://kobayakawa:kobayakawa@postgres:5432/kobayakawa
-
-docker compose up -d --build
-```
-
-CI 設定檔：`.github/workflows/ci.yml`（backend / frontend / portal / docker / integration）。
+專案提供前端與後端除錯設定，預設 `enabled: false`，請勿在正式環境啟用。後端設定 `backend/debug.config.json`，前端設定 `kobayakawa-web/frontend/public/debug.config.json`；詳細說明參閱 [DEBUG_CONFIG.md](docs/logs/debug-config/DEBUG_CONFIG.md)。
 
 ## 正式環境啟動
 
@@ -294,5 +230,5 @@ curl -s http://localhost:3000/kobayakawa/ | grep title  # 小早川
 
 ## 文件版本
 
-- **文件版本**：3.0.0
+- **文件版本**：3.1.0
 - **最後更新**：2026-11-29
