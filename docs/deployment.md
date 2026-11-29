@@ -4,11 +4,11 @@
 
 | 項目 | 版本 / 規格 | 來源 |
 |---|---|---|
-| 後端執行階段 | Rust 1.78+（Dockerfile 使用 `rust:1.78-slim`） | `kobayakawa-web/Dockerfile` |
-| 前端建置 | Node.js 20+（Dockerfile 使用 `node:20-alpine`） | `kobayakawa-web/Dockerfile` |
-| 資料庫 | SQLite（預設單檔），可切換 PostgreSQL | `kobayakawa-web/src/config.rs`、`.env.example` |
-| 作業系統 | Linux（執行階段使用 `debian:bookworm-slim`） | `kobayakawa-web/Dockerfile` |
-| 對外埠 | 3000（HTTP + WebSocket） | `kobayakawa-web/docker-compose.yml`、`Dockerfile` |
+| 後端執行階段 | Rust 1.78+（Dockerfile 使用 `rust:1.78-slim`） | `backend/Dockerfile` |
+| 前端建置 | Node.js 20+（Dockerfile 使用 `node:20-alpine`） | `backend/Dockerfile` |
+| 資料庫 | SQLite（預設單檔），可切換 PostgreSQL | `backend/src/core/config.rs`、`backend/.env.example` |
+| 作業系統 | Linux（執行階段使用 `debian:bookworm-slim`） | `backend/Dockerfile` |
+| 對外埠 | 3000（HTTP + WebSocket） | `backend/docker-compose.yml`、`backend/Dockerfile` |
 
 ## 設定與環境變數
 
@@ -28,13 +28,14 @@
 | `APP_CORS__ALLOW_CREDENTIALS` | 否 | `true` | CORS 憑證 |
 | `APP_RATE_LIMIT__REQUESTS_PER_SECOND` | 否 | `100` | 速率限制（每秒請求數） |
 | `APP_RATE_LIMIT__BURST` | 否 | `200` | 速率限制突發上限 |
+| `APP_DEBUG__ENABLED` | 否 | `false` | 除錯模式（覆寫 `debug.config.json`） |
 | `RUST_LOG` | 否 | `info,tower_http=debug` | 記錄層級 |
 
-**來源**：`kobayakawa-web/src/config.rs`、`kobayakawa-web/.env.example`。
+**來源**：`backend/src/core/config.rs`、`backend/.env.example`。
 
 ## Docker Compose
 
-Repo 現有 `kobayakawa-web/docker-compose.yml` 定義 `app` 服務，以 `sqlite:/app/data/kobayakawa.db` 作為預設資料庫，並啟用健康檢查。
+Repo 現有 `backend/docker-compose.yml` 定義 `app` 服務，以 `sqlite:/app/data/kobayakawa.db` 作為預設資料庫，並啟用健康檢查。build context 為 repo 根目錄（`context: ..`），dockerfile 為 `backend/Dockerfile`。
 
 ```yaml
 version: '3.8'
@@ -42,8 +43,8 @@ version: '3.8'
 services:
   app:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     ports:
       - "3000:3000"
     volumes:
@@ -70,7 +71,7 @@ volumes:
   #   ...
 ```
 
-**來源**：`kobayakawa-web/docker-compose.yml`。
+**來源**：`backend/docker-compose.yml`。
 
 ## 部署架構圖
 
@@ -95,7 +96,7 @@ flowchart TB
 ## 部署步驟
 
 ```bash
-cd kobayakawa-web
+cd backend
 
 # 1. 以 Docker Compose 啟動（建議）
 docker compose up -d --build
@@ -112,7 +113,7 @@ docker compose down
 
 ```bash
 # 或直接以 cargo 本地執行（開發用）
-cd kobayakawa-web
+cd backend
 cargo run
 ```
 
@@ -120,20 +121,21 @@ cargo run
 
 - 存活：`GET /healthz`，回傳 JSON 狀態 `ok`。
 - 就緒：`GET /readyz`，回傳 JSON 狀態 `ready`。
-- Docker 健康檢查：`curl -f http://localhost:3000/healthz`，間隔 30 秒，逾時 5 秒，重試 3 次（`docker-compose.yml`）。
+- Docker 健康檢查：`curl -f http://localhost:3000/healthz`，間隔 30 秒，逾時 5 秒，重試 3 次（`backend/docker-compose.yml`）。
 - 資料庫備份：備份 `kobayakawa-data` 卷或 `kobayakawa.db` 單檔即可。
 - 升級與回滾：重新建置 Docker 映像並 `docker compose up -d`；回滾則切換至舊版映像 tag。
 
 ## CI/CD
 
-GitHub Actions 工作流 `.github/workflows/ci.yml` 包含四個作業：
+GitHub Actions 工作流 `.github/workflows/ci.yml` 包含五個作業：
 
-1. **backend**：`cargo fmt --check`、`cargo clippy -- -D warnings`、`cargo test --all`、`cargo build --release`，並執行 sqlx 遷移。
+1. **backend**：`cargo fmt --check`、`cargo clippy -- -D warnings`、`cargo test --all`、`cargo build --release`，並以 sqlx-cli 執行遷移。
 2. **frontend**：`npm ci`、`npx tsc --noEmit`、`npm test`（Vitest）、`npm run build`。
-3. **docker**：建置 Docker 映像並啟動容器驗證 `/healthz`。
-4. **integration**：以 `docker compose up -d` 啟動服務，呼叫 `/api/rooms` 做整合驗證，結束後 `docker compose down -v`。
+3. **portal**：`npm ci`、`npx tsc --noEmit`、`npm test`（Vitest）、`npm run build`。
+4. **docker**：建置 Docker 映像並啟動容器驗證 `/healthz`（僅 main 分支 push）。
+5. **integration**：以 `docker compose up -d` 啟動服務，呼叫 `/api/rooms` 做整合驗證，結束後 `docker compose down -v`。
 
-**來源**：`kobayakawa-web/.github/workflows/ci.yml`。
+**來源**：`.github/workflows/ci.yml`。
 
 ## 常見問題
 

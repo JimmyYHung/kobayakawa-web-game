@@ -4,22 +4,26 @@
 
 | 原則 | 說明 | 來源 |
 |---|---|---|
-| 伺服器過濾私人資訊 | WebSocket 廣播時，每個玩家只收到可見的公開狀態，手牌不洩漏 | `kobayakawa-web/src/ws/hub.rs`、`ws/message.rs` |
-| 動作兩步驟確認 | DrawAndDiscard 先抽牌再決定保留哪一張，伺服器中介 | `kobayakawa-web/src/domain/action.rs` |
-| 階段狀態機嚴格 | 只有對應 Phase 才能執行動作／下注，違反回傳 `InvalidPhase` | `kobayakawa-web/src/domain/phase.rs` |
-| SQLite 預設儲存 | 透過 SQLx + migrations，支援 PostgreSQL 切換 | `kobayakawa-web/src/config.rs`、`migrations/` |
-| 錯誤統一轉換 | 所有領域／儲存錯誤統一轉為 `ApiError` 對應 HTTP 狀態碼 | `kobayakawa-web/src/routes/error.rs` |
+| 伺服器過濾私人資訊 | WebSocket 廣播時，每個玩家只收到可見的公開狀態，手牌不洩漏 | `backend/src/core/ws/hub.rs`、`backend/src/core/ws/message.rs` |
+| 動作兩步驟確認 | DrawAndDiscard 先抽牌再決定保留哪一張，伺服器中介 | `backend/src/games/kobayakawa/domain/action.rs` |
+| 階段狀態機嚴格 | 只有對應 Phase 才能執行動作／下注，違反回傳 `InvalidPhase` | `backend/src/games/kobayakawa/domain/phase.rs` |
+| SQLite 預設儲存 | 透過 SQLx + migrations，支援 PostgreSQL 切換 | `backend/src/core/config.rs`、`backend/migrations/` |
+| 錯誤統一轉換 | 所有領域／儲存錯誤統一轉為 `ApiError` 對應 HTTP 狀態碼 | `backend/src/core/error.rs` |
 
 ## 模組劃分
 
+後端 crate 以 `core`（共用基礎設施）與 `games::kobayakawa`（遊戲模組）雙層組織，`lib.rs` 在 crate root 重新匯出遊戲子模組，讓 `crate::domain`、`crate::services` 等既有路徑持續可用。
+
 | 模組 | 職責 | 路徑 | 主要依賴 |
 |---|---|---|---|
-| config | 應用組態載入（`APP_*` 環境變數） | `src/config.rs` | `config` crate |
-| domain | 遊戲領域模型（卡片、玩家、房間、遊戲、階段、動作、事件、規則、AI） | `src/domain/` | 內部互相 |
-| repositories | 資料庫 CRUD（房間、遊戲） | `src/repositories/` | `persistence` |
-| services | 業務邏輯（房間服務、遊戲服務、持久化） | `src/services/` | `repositories`, `persistence` |
-| routes | HTTP REST 與 WebSocket 路由 | `src/routes/` | `services`, `ws` |
-| ws | WebSocket 中樞與訊息定義 | `src/ws/` | `routes` |
+| core::config | 應用組態載入（`APP_*` 環境變數） | `backend/src/core/config.rs` | `config` crate |
+| core::error | `ApiError` / `ApiResult` 與 HTTP 轉換 | `backend/src/core/error.rs` | `axum`、`thiserror` |
+| core::health | 存活／就緒檢查 | `backend/src/core/health.rs` | `axum` |
+| core::ws | WebSocket 中樞與訊息定義 | `backend/src/core/ws/` | `domain` |
+| domain | 遊戲領域模型（卡片、玩家、房間、遊戲、階段、動作、事件、規則、AI） | `backend/src/games/kobayakawa/domain/` | 內部互相 |
+| repositories | 資料庫 CRUD（房間、遊戲） | `backend/src/games/kobayakawa/repositories/` | `services::persistence` |
+| services | 業務邏輯（房間服務、遊戲服務、持久化） | `backend/src/games/kobayakawa/services/` | `repositories`、`domain`、`ws` |
+| routes | HTTP REST 與 WebSocket 路由 | `backend/src/games/kobayakawa/routes/` | `services`、`core::ws`、`core::error` |
 
 ## 模組依賴關係圖
 
@@ -27,11 +31,12 @@
 
 ```mermaid
 flowchart TD
-    main[main.rs<br/>組裝 Router] --> routes[routes<br/>HTTP + WebSocket]
+    main[main.rs<br/>組裝 Router] --> routes[routes<br/>rooms / games / ws]
     main --> services[services<br/>RoomService / GameService / PersistenceService]
-    main --> ws[ws<br/>WsHub]
+    main --> ws[core::ws<br/>WsHub]
     routes --> services
     routes --> ws
+    routes --> err[core::error<br/>ApiError]
     services --> repositories[repositories<br/>RoomRepository / GameRepository]
     services --> domain[domain<br/>領域模型與規則]
     repositories --> persistence[PersistenceService<br/>SqlitePool]
@@ -42,7 +47,7 @@ flowchart TD
     style db fill:#fff3e0,stroke:#e65100
 ```
 
-**讀圖重點**：`main.rs` 是唯一入口，它實例化各服務並組裝路由。`routes` 只依賴 `services` 與 `ws`，不直接碰資料庫；資料庫存取經 `PersistenceService` → `SqlitePool` 統一流程。`domain` 純粹是純 Rust 類型與規則，不依賴 Axum 與 SQLx，方便獨立測試。
+**讀圖重點**：`main.rs` 是唯一入口，它實例化各服務並組裝路由。`routes` 只依賴 `services` 與 `core::ws`，不直接碰資料庫；資料庫存取經 `PersistenceService` → `SqlitePool` 統一流程。`domain` 純粹是純 Rust 類型與規則，不依賴 Axum 與 SQLx，方便獨立測試。
 
 ## 資料流圖
 
@@ -53,13 +58,13 @@ flowchart LR
     client(["客戶端<br/>瀏覽器"])
     subgraph sv["伺服器處理"]
         mw[Middleware<br/>Trace / CORS / Request-ID]
-        rt[Route Handler<br/>src/routes/]
-        svc[Service<br/>src/services/]
-        repo[Repository<br/>src/repositories/]
+        rt[Route Handler<br/>backend/src/games/kobayakawa/routes/]
+        svc[Service<br/>backend/src/games/kobayakawa/services/]
+        repo[Repository<br/>backend/src/games/kobayakawa/repositories/]
         db[(SQLite)]
     end
     subgraph ws["WebSocket 廣播"]
-        hub[WsHub<br/>src/ws/hub.rs]
+        hub[WsHub<br/>backend/src/core/ws/hub.rs]
     end
     client -->|HTTP / WS| mw
     mw --> rt
@@ -114,55 +119,54 @@ sequenceDiagram
 
 ```mermaid
 erDiagram
-    rooms ||--|| players : "contains"
-    rooms ||--|| games : "hosts"
-    games ||--|| game_events : "records"
-    players ||--|| game_events : "generates"
+    rooms ||--o{ players : "contains"
+    rooms ||--o{ games : "hosts"
+    games ||--o{ game_events : "records"
 
     rooms {
-        uuid id PK
-        string code UK
-        uuid host_player_id
+        text id PK
+        text code UK
+        text host_player_id
         text status
         int max_players
-        json settings_json
-        timestamp created_at
-        timestamp updated_at
+        text settings_json
+        text created_at
+        text updated_at
     }
     players {
-        uuid id PK
-        uuid room_id FK
+        text id PK
+        text room_id FK
         int seat
-        string name
-        string token_hash
+        text name
+        text token_hash
         boolean connected
-        timestamp joined_at
-        timestamp last_seen_at
+        text joined_at
+        text last_seen_at
         boolean is_ready
         text controller
     }
     games {
-        uuid id PK
-        uuid room_id FK
+        text id PK
+        text room_id FK
         text status
         int round
         text phase
-        json state_json
-        timestamp created_at
-        timestamp updated_at
+        text state_json
+        text created_at
+        text updated_at
     }
     game_events {
-        uuid id PK
-        uuid game_id FK
+        text id PK
+        text game_id FK
         int round
         text phase
         text event_type
-        json payload_json
-        timestamp created_at
+        text payload_json
+        text created_at
     }
 ```
 
-**讀圖重點**：`rooms` 是根實體，`players` 與 `games` 皆依附於房間，`game_events` 記錄每局遊戲的事件流。外鍵皆使用 `ON DELETE CASCADE`（`migrations/0001_init.sql`）；`players.controller` 欄位由 `migrations/0002_add_player_controller.sql` 新增，標示人類玩家或 AI。
+**讀圖重點**：`rooms` 是根實體，`players` 與 `games` 皆依附於房間，`game_events` 記錄每局遊戲的事件流。外鍵皆使用 `ON DELETE CASCADE`（`backend/migrations/0001_init.sql`）；`players.controller` 欄位由 `backend/migrations/0002_add_player_controller.sql` 新增，標示人類玩家或 AI。
 
 ## 階段狀態機
 
@@ -187,13 +191,14 @@ stateDiagram-v2
     }
 ```
 
-**讀圖重點**：`Action` 階段內部又細分為「等待抽牌」與「等待保留決定」兩個子狀態，對應 `Action::DrawAndDiscard { keep: None }` 與 `{ keep: Some(_) }`（`src/domain/action.rs`、`src/domain/phase.rs`）。
+**讀圖重點**：`Action` 階段內部又細分為「等待抽牌」與「等待保留決定」兩個子狀態，對應 `Action::DrawAndDiscard { keep: None }` 與 `{ keep: Some(_) }`（`backend/src/games/kobayakawa/domain/action.rs`、`backend/src/games/kobayakawa/domain/phase.rs`）。
 
 ## 關鍵設計決策與取捨
 
 | 決策 | 取捨說明 | 來源 |
 |---|---|---|
-| SQLite 預設 | 單檔儲存，零外部服務；需 PostgreSQL 時切換 `APP_DATABASE__URL` | `.env.example`、`docker-compose.yml` |
-| WebSocket 廣播 + HTTP REST | 即時狀態同步用 WebSocket，房間／遊戲 CRUD 用 REST | `src/routes/`、`src/ws/` |
-| PersistenceService 以 `Arc<SqlitePool>` Clone | 方便在 Axum State 與 Service 間傳遞 | `src/services/persistence.rs` |
-| AiScheduler 綁定 `JoinHandle` | AI 回合可取消，避免 stale task 變更狀態 | `src/services/game_service.rs` |
+| SQLite 預設 | 單檔儲存，零外部服務；需 PostgreSQL 時切換 `APP_DATABASE__URL` | `backend/.env.example`、`backend/docker-compose.yml` |
+| WebSocket 廣播 + HTTP REST | 即時狀態同步用 WebSocket，房間／遊戲 CRUD 用 REST | `backend/src/games/kobayakawa/routes/`、`backend/src/core/ws/` |
+| PersistenceService 以 `Arc<SqlitePool>` Clone | 方便在 Axum State 與 Service 間傳遞 | `backend/src/games/kobayakawa/services/persistence.rs` |
+| AiScheduler 綁定 `JoinHandle` | AI 回合可取消，避免 stale task 變更狀態 | `backend/src/games/kobayakawa/services/game_service.rs` |
+| 雙層 crate 組織 | `core` 共用、`games::kobayakawa` 遊戲專屬；crate root 重新匯出維持相容 | `backend/src/lib.rs` |

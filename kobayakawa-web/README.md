@@ -67,8 +67,10 @@
 
 #### 後端啟動
 
+> 解耦後共用後端位於 repo 根目錄的 `backend/`。
+
 ```bash
-cd kobayakawa-web
+cd backend
 
 # 複製環境變數
 cp .env.example .env
@@ -95,7 +97,20 @@ npm ci
 npm run dev
 ```
 
-前端將在 `http://localhost:5173` 啟動，並自動代理 API 請求到後端。
+前端將在 `http://localhost:5173` 啟動，並自動代理 API 請求到後端（`backend` 預設 `http://localhost:3000`）。
+
+#### 遊戲大廳入口（Portal）
+
+遊戲選擇大廳已抽離為獨立前端，位於 repo 根目錄的 `portal/`：
+
+```bash
+cd portal
+npm ci
+npm run dev
+```
+
+Portal 預設在 `http://localhost:5174` 啟動，點選「小早川」會跳轉到小早川前端
+（`VITE_KOBAYAKAWA_URL`，預設 `http://localhost:5173/kobayakawa`）。
 
 #### 除錯模式設定
 
@@ -130,9 +145,9 @@ npm run dev
 ### Docker 部署
 
 ```bash
-cd kobayakawa-web
+cd backend
 
-# 建置並啟動
+# 建置並啟動（build context 為 repo 根目錄）
 docker compose up -d --build
 
 # 查看日誌
@@ -175,6 +190,7 @@ docker compose up -d --build
 | GET | `/api/rooms/code/:code` | 透過代碼取得房間 |
 | POST | `/api/rooms/:room_id/join` | 加入房間 |
 | POST | `/api/rooms/code/:code/join` | 透過代碼加入 |
+| POST | `/api/rooms/code/:code/join-ai` | 透過代碼加入 AI 玩家 |
 | POST | `/api/rooms/:room_id/leave` | 離開房間 |
 | POST | `/api/rooms/:room_id/ready` | 準備/取消準備 |
 | POST | `/api/rooms/:room_id/start` | 開始遊戲 (房主) |
@@ -208,6 +224,8 @@ POST /api/rooms
 | POST | `/api/games/:game_id/action` | 執行行動 |
 | POST | `/api/games/:game_id/bet` | 提交下注 |
 | POST | `/api/games/:game_id/resolve` | 觸發結算 |
+| POST | `/api/games/:game_id/continue` | 進入下一輪／繼續遊戲 |
+| POST | `/api/games/:game_id/controller` | 設定玩家控制器（人類 / AI） |
 | GET | `/api/games/:game_id/state` | 取得可見遊戲狀態 |
 | GET | `/api/games/:game_id/events` | 取得事件歷史 |
 | POST | `/api/games/:game_id/action/timeout` | 行動逾時處理 |
@@ -260,17 +278,23 @@ POST /api/games/:game_id/bet
 | 代碼 | HTTP 狀態 | 說明 |
 |------|-----------|------|
 | `ROOM_NOT_FOUND` | 404 | 房間不存在 |
-| `ROOM_FULL` | 409 | 房間已滿 |
-| `PLAYER_NOT_IN_ROOM` | 403 | 玩家不在房間 |
-| `NOT_YOUR_TURN` | 409 | 非您的回合 |
-| `INVALID_PHASE` | 409 | 遊戲階段錯誤 |
+| `ROOM_FULL` | 400 | 房間已滿 |
+| `PLAYER_NOT_IN_ROOM` | 400 | 玩家不在房間 |
+| `NOT_YOUR_TURN` | 400 | 非您的回合 |
+| `INVALID_PHASE` | 400 | 遊戲階段錯誤 |
 | `INVALID_ACTION` | 400 | 無效行動 |
-| `INSUFFICIENT_COINS` | 409 | 金幣不足 |
+| `INSUFFICIENT_COINS` | 400 | 金幣不足 |
+| `PLAYER_ALREADY_IN_ROOM` | 400 | 玩家已在房間內 |
+| `NOT_HOST` | 403 | 非房主 |
+| `GAME_IN_PROGRESS` | 400 | 遊戲已進行中 |
+| `INVALID_PLAYER_COUNT` | 400 | 玩家數不符合 3–6 人 |
 | `DUPLICATE_REQUEST` | 409 | 重複請求 |
 | `VALIDATION_ERROR` | 400 | 驗證失敗 |
 | `UNAUTHORIZED` | 401 | 未授權 |
 | `RATE_LIMITED` | 429 | 請求過於頻繁 |
 | `INTERNAL_ERROR` | 500 | 伺服器內部錯誤 |
+
+> 錯誤碼對應後端 `ApiError`（`backend/src/core/error.rs`）的 `IntoResponse` 實作；實際 HTTP 狀態以該表為準。
 
 ## WebSocket 事件
 
@@ -377,7 +401,7 @@ Setup → Action → Betting → Reveal → Resolution → RoundEnd
 ### 後端測試
 
 ```bash
-cd kobayakawa-web
+cd backend
 
 # 執行所有測試
 cargo test
@@ -408,10 +432,17 @@ npm run test:ui
 npx tsc --noEmit
 ```
 
+### Portal 測試
+
+```bash
+cd portal
+npm test
+```
+
 ### 程式碼品質
 
 ```bash
-cd kobayakawa-web
+cd backend
 
 # 格式檢查
 cargo fmt --check
@@ -420,94 +451,66 @@ cargo fmt --check
 cargo clippy -- -D warnings
 
 # 前端建置檢查
-cd frontend && npm run build
+cd kobayakawa-web/frontend && npm run build
 ```
 
 ## 專案結構
 
 ```
-kobayakawa-web/
-├── Cargo.toml                 # Rust 專案設定
-├── Dockerfile                 # 多階段建置
-├── docker-compose.yml         # 服務編排
-├── .env.example               # 環境變數範例
-├── migrations/                # SQL 遷移檔
-│   └── 0001_init.sql
-├── src/                       # 後端原始碼
-│   ├── main.rs               # 入口點
-│   ├── config.rs             # 設定管理
-│   ├── error.rs              # 錯誤定義
-│   ├── state.rs              # 共享狀態
-│   ├── domain/               # 領域模型
-│   │   ├── card.rs
-│   │   ├── player.rs
-│   │   ├── room.rs
-│   │   ├── game.rs
-│   │   ├── phase.rs
-│   │   ├── action.rs
-│   │   ├── event.rs
-│   │   └── rules.rs          # 核心遊戲邏輯 (純函式)
-│   ├── services/             # 業務邏輯
-│   │   ├── room_service.rs
-│   │   ├── game_service.rs
-│   │   └── persistence.rs    # 資料庫操作
-│   ├── repositories/         # 資料存取
-│   │   ├── room_repository.rs
-│   │   └── game_repository.rs
-│   ├── routes/               # HTTP 路由
-│   │   ├── health.rs
-│   │   ├── rooms.rs
-│   │   ├── games.rs
-│   │   └── ws.rs
-│   └── ws/                   # WebSocket
-│       ├── hub.rs            # 連線管理
-│       └── message.rs        # 訊息定義
-├── frontend/                 # 前端原始碼
+kobayakawa-web-game/
+├── backend/                       # 共用後端 crate
+│   ├── Cargo.toml
+│   ├── Dockerfile
+│   ├── docker-compose.yml
+│   ├── .env.example
+│   ├── migrations/                # 0001_init.sql、0002_add_player_controller.sql
+│   ├── src/
+│   │   ├── main.rs               # 入口點、Router 組裝
+│   │   ├── lib.rs                # crate root（core + games::kobayakawa）
+│   │   ├── core/                 # 共用基礎設施
+│   │   │   ├── config.rs         # 設定管理
+│   │   │   ├── error.rs          # ApiError / ApiResult
+│   │   │   ├── health.rs         # /healthz、/readyz
+│   │   │   └── ws/               # hub.rs、message.rs
+│   │   └── games/kobayakawa/
+│   │       ├── domain/           # card/player/room/game/phase/action/event/rules/ai
+│   │       ├── services/         # room_service/game_service/persistence
+│   │       ├── repositories/     # room_repository/game_repository
+│   │       └── routes/           # rooms/games/ws
+│   └── tests/                    # 整合測試（rules/api/websocket/…）
+├── kobayakawa-web/
+│   ├── README.md
+│   └── frontend/                 # 小早川遊戲前端
+│       ├── package.json
+│       ├── vite.config.ts
+│       └── src/                  # api/ws/state/pages/config/ai
+├── portal/                       # 遊戲大廳前端
 │   ├── package.json
 │   ├── vite.config.ts
-│   ├── tsconfig.json
-│   ├── index.html
-│   └── src/
-│       ├── main.tsx
-│       ├── App.tsx
-│       ├── styles.css
-│       ├── api/client.ts     # API 客戶端
-│       ├── ws/client.ts      # WebSocket 客戶端
-│       ├── state/            # 狀態管理
-│       │   ├── authStore.ts
-│       │   └── gameStore.ts
-│       └── pages/            # 頁面元件
-│           ├── Landing.tsx
-│           ├── Lobby.tsx
-│           ├── GameRoom.tsx
-│           └── NotFound.tsx
-├── tests/                    # 整合測試
-│   ├── rules_test.rs
-│   ├── api_test.rs
-│   └── websocket_test.rs
-└── .github/workflows/        # CI/CD
-    └── ci.yml
+│   └── src/                      # pages/components
+├── docs/                         # VitePress 技術文件站
+└── .github/workflows/ci.yml      # CI/CD
 ```
 
 ## 開發指南
 
 ### 新增遊戲規則
 
-1. 修改 `src/domain/rules.rs` 中的純函式
+1. 修改 `backend/src/games/kobayakawa/domain/rules.rs` 中的純函式
 2. 在 `tests/rules_test.rs` 新增對應測試
 3. 執行 `cargo test` 驗證
 
 ### 新增 API 端點
 
-1. 在 `src/routes/` 新增或修改路由檔案
-2. 在 `src/services/` 實作業務邏輯
-3. 更新前端 `src/api/client.ts`
+1. 在 `backend/src/games/kobayakawa/routes/` 新增或修改路由檔案
+2. 在 `backend/src/games/kobayakawa/services/` 實作業務邏輯
+3. 更新前端 `kobayakawa-web/frontend/src/api/client.ts`
 
 ### 新增 WebSocket 事件
 
-1. 在 `src/ws/message.rs` 定義訊息類型
-2. 在 `src/ws/hub.rs` 實作廣播邏輯
-3. 在前端 `src/ws/client.ts` 處理事件
+1. 在 `backend/src/core/ws/message.rs` 定義訊息類型
+2. 在 `backend/src/core/ws/hub.rs` 實作廣播邏輯
+3. 在前端 `kobayakawa-web/frontend/src/ws/client.ts` 處理事件
 
 ### 資料庫遷移
 
