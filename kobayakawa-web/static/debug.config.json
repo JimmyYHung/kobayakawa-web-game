@@ -1,7 +1,0 @@
-{
-  "enabled": false,
-  "log_api_calls": false,
-  "log_state_changes": false,
-  "log_websocket_events": false,
-  "show_dev_tools": false
-}
